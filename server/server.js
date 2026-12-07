@@ -1,5 +1,5 @@
 import express from 'express';
-
+import dotenv from 'dotenv';
 const app = express(); // Create an instance of the Express application
 
 // Serve static files from the 'public' directory
