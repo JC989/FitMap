@@ -60,3 +60,20 @@ export const deletePromotion = async (req, res) => {
     res.status(500).json({ error: error.message })
   }
 }
+
+export const getPromotionsByGym = async (req, res) => {
+  try {
+    const {rows} = await pool.query(
+      `SELECT p.promotion_id, p.promo_type, p.title, p.details, u.username AS business, p.end_date
+       FROM promotions p
+       JOIN users u ON u.user_id = p.business_id
+       WHERE (p.gym_id = $1 OR p.gym_id IS NULL) 
+        AND CURRENT_DATE BETWEEN p.start_date AND p.end_date
+       ORDER BY p.gym_id NULLS LAST, p.start_date`,
+    [req.params.id])
+    res.status(200).json(rows)
+  } catch (error) {
+    res.status(500).json({error: error.message})
+  }
+
+}
