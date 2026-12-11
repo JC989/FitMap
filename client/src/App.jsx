@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
 
 import Navbar from './components/Navbar'
 import Home from './pages/Home'
+import Explore from './pages/Explore'
 
 import './App.css'
 
@@ -34,15 +35,7 @@ function App() {
       <Routes>
         <Route path="/" element={<Home />} />
 
-        <Route
-          path="/explore"
-          element={
-            <PlaceholderPage
-              title="Explore Gyms"
-              description="Discover outdoor fitness areas near you."
-            />
-          }
-        />
+       <Route path="/explore" element={<Explore />} />
 
         <Route
           path="/about"
@@ -63,6 +56,16 @@ function App() {
             />
           }
         />
+
+<Route
+  path="/gyms/:gymId"
+  element={
+    <PlaceholderPage
+      title="Gym Details"
+      description="View equipment, reviews and accessibility information."
+    />
+  }
+/>
 
         <Route
           path="*"
