@@ -1,184 +1,675 @@
-.counter {
-  font-size: 16px;
-  padding: 5px 10px;
-  border-radius: 5px;
-  color: var(--accent);
-  background: var(--accent-bg);
-  border: 2px solid transparent;
-  transition: border-color 0.3s;
+/* =========================
+   FitMap - General Layout
+   ========================= */
+
+#root {
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  border: none;
+  text-align: left;
+}
+
+body {
+  margin: 0;
+  background: #f3f4f6;
+  color: #111827;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+/* =========================
+   Navigation Bar
+   ========================= */
+
+.navbar {
+  background: #111827;
+  color: #ffffff;
+  padding: 18px 5%;
+  border-bottom: 1px solid #374151;
+}
+
+.navbar-container,
+.navbar-content,
+.navbar-inner {
+  max-width: 1400px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.navbar-logo,
+.logo,
+.brand {
+  font-size: 28px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -1px;
+}
+
+.navbar-logo span,
+.logo span,
+.brand span {
+  color: #60a5fa;
+}
+
+.navbar-links,
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+}
+
+.navbar-links a,
+.nav-links a {
+  color: #e5e7eb;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.navbar-links a:hover,
+.nav-links a:hover {
+  color: #60a5fa;
+}
+
+.navbar-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.login-button,
+.signup-button {
+  padding: 10px 20px;
+  border-radius: 7px;
+  font-weight: 600;
+}
+
+.login-button {
+  background: transparent;
+  color: #ffffff;
+  border: 1px solid #6b7280;
+}
+
+.signup-button {
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid #2563eb;
+}
+
+.signup-button:hover {
+  background: #1d4ed8;
+}
+
+/* =========================
+   Hero and Search Section
+   ========================= */
+
+.hero,
+.hero-section,
+.search-section {
+  background: linear-gradient(135deg, #111827, #1e293b);
+  color: #ffffff;
+  padding: 75px 24px;
+  text-align: center;
+}
+
+.hero-content,
+.search-content {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.hero-label,
+.hero-tagline,
+.hero-eyebrow {
+  color: #60a5fa;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+
+.hero h1,
+.hero-section h1,
+.search-section h1 {
+  color: #ffffff;
+  font-size: clamp(36px, 5vw, 58px);
+  font-weight: 800;
+  line-height: 1.15;
+  margin: 18px 0;
+  letter-spacing: -2px;
+}
+
+.hero p,
+.hero-section p,
+.search-section p {
+  color: #d1d5db;
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.search-form {
+  display: flex;
+  max-width: 650px;
+  margin: 30px auto 15px;
+  background: #ffffff;
+  padding: 6px;
+  border-radius: 10px;
+  gap: 8px;
+}
+
+.search-form input,
+.search-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 14px;
+  border: none;
+  outline: none;
+  background: #ffffff;
+  color: #111827;
+  font-size: 15px;
+}
+
+.search-button,
+.search-form button {
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  padding: 12px 24px;
+  border-radius: 7px;
+  font-weight: 600;
+}
+
+.search-button:hover,
+.search-form button:hover {
+  background: #1d4ed8;
+}
+
+.location-button {
+  background: transparent;
+  color: #ffffff;
+  border: 1px solid #9ca3af;
+  border-radius: 7px;
+  padding: 10px 18px;
+  margin-top: 8px;
+}
+
+.location-button:hover {
+  background: #374151;
+}
+
+/* =========================
+   Explore Gyms Section
+   ========================= */
+
+.explore-section,
+.discovery-section,
+.gyms-section {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 40px 5%;
+}
+
+.explore-section h2,
+.discovery-section h2,
+.gyms-section h2 {
+  font-size: 30px;
+  color: #111827;
+  margin: 0 0 10px;
+  font-weight: 750;
+}
+
+.section-description,
+.section-header p {
+  color: #6b7280;
   margin-bottom: 24px;
-
-  &:hover {
-    border-color: var(--accent-border);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
 }
 
-.hero {
-  position: relative;
+/* =========================
+   Gym Filters
+   ========================= */
 
-  .base,
-  .framework,
-  .vite {
-    inset-inline: 0;
-    margin: 0 auto;
-  }
-
-  .base {
-    width: 170px;
-    position: relative;
-    z-index: 0;
-  }
-
-  .framework,
-  .vite {
-    position: absolute;
-  }
-
-  .framework {
-    z-index: 1;
-    top: 34px;
-    height: 28px;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
-      scale(1.4);
-  }
-
-  .vite {
-    z-index: 0;
-    top: 107px;
-    height: 26px;
-    width: auto;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
-      scale(0.8);
-  }
+.gym-filters,
+.filters,
+.filters-container,
+.filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 18px;
+  margin: 20px 0;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
 }
 
-#center {
+.filter-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gym-filters label,
+.filters label,
+.filter-bar label {
+  font-size: 14px;
+  font-weight: 500;
+  color: #374151;
+}
+
+.gym-filters select,
+.filters select,
+.filter-bar select {
+  background: #ffffff;
+  color: #111827;
+  padding: 10px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+}
+
+input[type="checkbox"] {
+  accent-color: #2563eb;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.reset-button {
+  background: #f3f4f6;
+  color: #374151;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  padding: 10px 16px;
+}
+
+.reset-button:hover {
+  background: #e5e7eb;
+}
+
+.results-count,
+.gym-count {
+  color: #6b7280;
+  font-size: 14px;
+  margin: 15px 0;
+}
+
+/* =========================
+   Gym Discovery Layout
+   ========================= */
+
+.discovery-layout,
+.explore-layout,
+.gym-layout,
+.gym-results-layout,
+.results-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.gym-list,
+.gym-cards,
+.gym-results {
   display: flex;
   flex-direction: column;
-  gap: 25px;
-  place-content: center;
-  place-items: center;
-  flex-grow: 1;
-
-  @media (max-width: 1024px) {
-    padding: 32px 20px 24px;
-    gap: 18px;
-  }
+  gap: 18px;
 }
 
-#next-steps {
-  display: flex;
-  border-top: 1px solid var(--border);
-  text-align: left;
+/* =========================
+   Gym Cards
+   ========================= */
 
-  & > div {
-    flex: 1 1 0;
-    padding: 32px;
-    @media (max-width: 1024px) {
-      padding: 24px 20px;
-    }
-  }
-
-  .icon {
-    margin-bottom: 16px;
-    width: 22px;
-    height: 22px;
-  }
-
-  @media (max-width: 1024px) {
-    flex-direction: column;
-    text-align: center;
-  }
+.gym-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
 
-#docs {
-  border-right: 1px solid var(--border);
-
-  @media (max-width: 1024px) {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
+.gym-card:hover {
+  border-color: #93c5fd;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
 }
 
-#next-steps ul {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  gap: 8px;
-  margin: 32px 0 0;
-
-  .logo {
-    height: 18px;
-  }
-
-  a {
-    color: var(--text-h);
-    font-size: 16px;
-    border-radius: 6px;
-    background: var(--social-bg);
-    display: flex;
-    padding: 6px 12px;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    transition: box-shadow 0.3s;
-
-    &:hover {
-      box-shadow: var(--shadow);
-    }
-    .button-icon {
-      height: 18px;
-      width: 18px;
-    }
-  }
-
-  @media (max-width: 1024px) {
-    margin-top: 20px;
-    flex-wrap: wrap;
-    justify-content: center;
-
-    li {
-      flex: 1 1 calc(50% - 8px);
-    }
-
-    a {
-      width: 100%;
-      justify-content: center;
-      box-sizing: border-box;
-    }
-  }
+.gym-card.selected,
+.gym-card.is-selected,
+.gym-card-selected {
+  border: 2px solid #2563eb;
 }
 
-#spacer {
-  height: 88px;
-  border-top: 1px solid var(--border);
-  @media (max-width: 1024px) {
-    height: 48px;
-  }
-}
-
-.ticks {
-  position: relative;
+.gym-card-image,
+.gym-image,
+.gym-image-placeholder,
+.gym-card-placeholder {
   width: 100%;
+  height: 145px;
+  background: linear-gradient(135deg, #dbeafe, #e5e7eb);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #475569;
+  font-size: 14px;
+  font-weight: 600;
+  position: relative;
+}
 
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    top: -4.5px;
-    border: 5px solid transparent;
+.gym-card img {
+  width: 100%;
+  height: 145px;
+  object-fit: cover;
+}
+
+.gym-card-content,
+.gym-card-body,
+.gym-info {
+  padding: 20px;
+}
+
+.gym-card h3 {
+  font-size: 19px;
+  color: #111827;
+  line-height: 1.4;
+  margin: 0 0 10px;
+}
+
+.gym-card p {
+  color: #6b7280;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 5px 0;
+}
+
+.gym-rating,
+.rating {
+  color: #b45309;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 12px 0;
+}
+
+.gym-tags,
+.gym-badges,
+.card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.featured-badge,
+.free-badge,
+.accessible-badge,
+.badge {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.featured-badge {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.free-badge {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.accessible-badge {
+  background: #f3f4f6;
+  color: #374151;
+}
+
+.view-gym-button {
+  width: 100%;
+  background: #2563eb;
+  color: #ffffff;
+  padding: 11px 16px;
+  border: none;
+  border-radius: 7px;
+  font-weight: 600;
+  margin-top: 12px;
+}
+
+.view-gym-button:hover {
+  background: #1d4ed8;
+}
+
+/* =========================
+   Interactive Map
+   ========================= */
+
+.gym-map,
+.map-wrapper,
+.map-container {
+  width: 100%;
+  min-width: 0;
+  border-radius: 12px;
+}
+
+.leaflet-container {
+  width: 100%;
+  height: 600px;
+  border-radius: 12px;
+  border: 1px solid #d1d5db;
+  z-index: 1;
+}
+
+.leaflet-popup-content h3 {
+  font-size: 16px;
+  color: #111827;
+  margin-bottom: 8px;
+}
+
+.leaflet-popup-content p {
+  font-size: 13px;
+  color: #4b5563;
+}
+
+/* =========================
+   Messages and Empty Results
+   ========================= */
+
+.empty-state,
+.no-results,
+.error-message,
+.location-message {
+  padding: 20px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #4b5563;
+  border: 1px solid #e5e7eb;
+  margin: 15px 0;
+}
+
+/* =========================
+   About Section
+   ========================= */
+
+.about-section {
+  background: #ffffff;
+  padding: 60px 24px;
+  text-align: center;
+  border-top: 1px solid #e5e7eb;
+}
+
+.about-section h2 {
+  color: #111827;
+  font-size: 30px;
+  margin-bottom: 16px;
+}
+
+.about-section p {
+  max-width: 700px;
+  margin: 0 auto;
+  color: #6b7280;
+  line-height: 1.8;
+}
+
+/* =========================
+   Footer
+   ========================= */
+
+.footer {
+  background: #111827;
+  color: #d1d5db;
+  text-align: center;
+  padding: 24px;
+  font-size: 14px;
+}
+
+.footer p {
+  margin: 0;
+}
+
+/* =========================
+   Responsive Design
+   ========================= */
+
+@media (max-width: 900px) {
+  .discovery-layout,
+  .explore-layout,
+  .gym-layout,
+  .gym-results-layout,
+  .results-layout {
+    grid-template-columns: 1fr;
   }
 
-  &::before {
-    left: 0;
-    border-left-color: var(--border);
+  .leaflet-container {
+    height: 450px;
   }
-  &::after {
-    right: 0;
-    border-right-color: var(--border);
+
+  .navbar-container,
+  .navbar-content,
+  .navbar-inner {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 600px) {
+  .navbar-links,
+  .nav-links {
+    gap: 15px;
+    flex-wrap: wrap;
+  }
+
+  .hero,
+  .hero-section,
+  .search-section {
+    padding: 45px 18px;
+  }
+
+  .search-form {
+    flex-direction: column;
+  }
+
+  .search-form button {
+    width: 100%;
+  }
+
+  .gym-filters,
+  .filters,
+  .filter-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .leaflet-container {
+    height: 350px;
+  }
+}
+
+
+/* FitMap - Search Bar Improvements */
+
+.search-bar {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  max-width: 650px;
+  margin: 28px auto 16px;
+  gap: 10px;
+}
+
+.search-bar input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 52px;
+  padding: 0 18px;
+  font-size: 16px;
+  color: #111827;
+  background-color: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  outline: none;
+}
+
+.search-bar input::placeholder {
+  color: #6b7280;
+  font-size: 15px;
+}
+
+.search-bar input:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+
+.search-bar .search-button {
+  min-width: 110px;
+  height: 52px;
+  padding: 0 24px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #ffffff;
+  background-color: #2563eb;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.search-bar .search-button:hover {
+  background-color: #1d4ed8;
+}
+
+/* Mobile search bar */
+
+@media (max-width: 600px) {
+  .search-bar {
+    flex-direction: column;
+    max-width: 100%;
+  }
+
+  .search-bar .search-button {
+    width: 100%;
   }
 }
