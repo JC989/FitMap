@@ -1,0 +1,8 @@
+request_id,gym,city,equipment,equipment_category,current_condition,status,reported_on,scheduled_on,resolved_on,days_open,days_to_fix
+1,St. Nicholas Park Fitness Area,New York,Sit-up Bench,core,fair,resolved,2026-10-14,2026-10-20,2026-10-20,,6
+2,Pershing Field Fitness Zone,Jersey City,Pull-up Bar,strength,good,resolved,2026-11-02,2026-11-06,2026-11-06,,4
+3,St. Nicholas Park Fitness Area,New York,Elliptical,cardio,needs_repair,scheduled,2026-11-28,2026-12-10,,13,
+4,Thomas Jefferson Park Fitness Zone,New York,Pull-up Bar,strength,fair,scheduled,2026-11-30,2026-12-12,,11,
+5,Thomas Jefferson Park Fitness Zone,New York,Leg Press,strength,out_of_service,open,2026-12-02,,,9,
+6,McCarren Park Fitness Area,Brooklyn,Leg Press,strength,needs_repair,open,2026-12-04,,,7,
+7,Marcus Garvey Park Fitness Area,New York,Stationary Bike,cardio,fair,open,2026-12-05,,,6,

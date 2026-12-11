@@ -1,0 +1,20 @@
+gym_id,gym,city,rating,reviewed_on,reviewer_role
+1,St. Nicholas Park Fitness Area,New York,5,2026-10-03,visitor
+1,St. Nicholas Park Fitness Area,New York,4,2026-11-29,visitor
+1,St. Nicholas Park Fitness Area,New York,4,2026-11-02,visitor
+1,St. Nicholas Park Fitness Area,New York,5,2026-11-09,trainer
+2,Riverside Park Fitness Area,New York,5,2026-10-11,visitor
+2,Riverside Park Fitness Area,New York,4,2026-11-23,visitor
+3,Thomas Jefferson Park Fitness Zone,New York,2,2026-12-02,visitor
+3,Thomas Jefferson Park Fitness Zone,New York,3,2026-11-30,visitor
+4,Marcus Garvey Park Fitness Area,New York,4,2026-10-19,visitor
+4,Marcus Garvey Park Fitness Area,New York,4,2026-12-05,visitor
+5,Astoria Park Fitness Area,Queens,5,2026-10-26,visitor
+5,Astoria Park Fitness Area,Queens,5,2026-11-08,visitor
+5,Astoria Park Fitness Area,Queens,4,2026-11-16,visitor
+6,McCarren Park Fitness Area,Brooklyn,3,2026-12-04,visitor
+6,McCarren Park Fitness Area,Brooklyn,4,2026-10-22,visitor
+7,Lincoln Park Fitness Area,Jersey City,5,2026-11-01,visitor
+7,Lincoln Park Fitness Area,Jersey City,4,2026-11-27,visitor
+8,Pershing Field Fitness Zone,Jersey City,3,2026-11-10,visitor
+9,Pier A Park Fitness Stations,Hoboken,5,2026-11-04,visitor
