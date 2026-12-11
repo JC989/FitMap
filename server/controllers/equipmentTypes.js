@@ -1,10 +1,11 @@
 import { pool } from '../config/database.js'
+import { findEquipmentTypes } from '../services/equipmentTypes.js'
 
 const fields = ['name', 'category']
 
 export const getEquipmentTypes = async (req, res) => {
   try {
-    const { rows } = await pool.query('SELECT * FROM equipment_types ORDER BY equipment_type_id')
+    const rows = await findEquipmentTypes()
     res.status(200).json(rows)
   } catch (error) {
     res.status(500).json({ error: error.message })

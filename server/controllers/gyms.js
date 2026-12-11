@@ -1,4 +1,5 @@
 import { pool } from '../config/database.js'
+import { findGymById, findGymsForMap, findGymsNearby, findGymsByEquipment } from '../services/gyms.js'
 
 const fields = ['municipal_id','name','street_address','city','state','zip_code',
   'latitude','longitude','photo_url','wheelchair_accessible','accessibility_notes','is_featured']
@@ -14,9 +15,9 @@ export const getGyms = async (req, res) => {
 
 export const getGymById = async (req, res) => {
     try {
-        const { rows } = await pool.query('SELECT * FROM outdoor_gyms WHERE gym_id = $1', [req.params.id])
-        if (!rows.length) return res.status(404).json({error: 'Gym not found' })
-            res.status(200).json(rows[0])
+        const gym = await findGymById(req.params.id)
+        if (!gym) return res.status(404).json({ error: 'Gym not found' })
+        res.status(200).json(gym)
     } catch (error) {
         res.status(500).json({ error: error.message })
     }
@@ -64,15 +65,7 @@ export const deleteGym = async (req, res) => {
 // Every gym for the map pins, featured gyms first, then highest rated
 export const getGymsForMap = async (req, res) => {
   try {
-    const { rows } = await pool.query(
-      `SELECT g.gym_id, g.name, g.latitude, g.longitude, g.city, g.state,
-              g.wheelchair_accessible, g.is_featured,
-              ROUND(AVG(r.rating), 1)::float AS avg_rating,
-              COUNT(r.rating)::int           AS review_count
-       FROM outdoor_gyms g
-       LEFT JOIN reviews_and_ratings r ON r.gym_id = g.gym_id
-       GROUP BY g.gym_id
-       ORDER BY g.is_featured DESC, avg_rating DESC NULLS LAST`)
+    const rows = await findGymsForMap()
     res.status(200).json(rows)
   } catch (error) {
     res.status(500).json({ error: error.message })
@@ -89,21 +82,7 @@ export const getGymsNearby = async (req, res) => {
   }
 
   try {
-    const { rows } = await pool.query(
-      `SELECT * 
-       FROM (
-        SELECT g.gym_id, g.name, g.street_address, g.city, g.latitude, g.longitude,
-        ROUND((6371 * ACOS(LEAST(1,
-        COS(RADIANS($1)) * COS(RADIANS(g.latitude)) *
-        COS(RADIANS(g.longitude) - RADIANS($2)) +
-        SIN(RADIANS($1)) * SIN(RADIANS(g.latitude))
-        )))::numeric, 2)::float AS distance_km
-        FROM outdoor_gyms g
-      ) AS nearby
-      WHERE distance_km <= $3
-      ORDER BY distance_km;`,
-      [lat, lng, radius]
-    )
+    const rows = await findGymsNearby(lat, lng, radius)
     res.status(200).json(rows)
   } catch (error) {
     res.status(500).json({error: error.message})
@@ -118,16 +97,7 @@ export const filterEquipment = async (req, res) => {
   }
 
   try {
-    const { rows } = await pool.query(
-      `SELECT g.gym_id, g.name, g.city, et.name AS equipment, ei.quantity, ei.condition
-       FROM outdoor_gyms g
-       JOIN equipment_inventory ei ON ei.gym_id = g.gym_id
-      JOIN equipment_types et     ON et.equipment_type_id = ei.equipment_type_id
-      WHERE LOWER(et.name) = LOWER($1)
-        AND ei.condition IN ('good', 'fair')
-        AND ($2::boolean IS NOT TRUE OR g.wheelchair_accessible)
-      ORDER BY g.name`,
-    [equipment, accessible === 'true'])
+    const rows = await findGymsByEquipment(equipment, accessible === 'true')
     res.status(200).json(rows)
   } catch (error) {
     res.status(500).json({error: error.message})

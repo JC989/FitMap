@@ -1,4 +1,5 @@
 import { pool } from '../config/database.js'
+import { findReviewsByGym } from '../services/reviews.js'
 
 const fields = ['rating', 'comment', 'photo_url']
 
@@ -13,12 +14,7 @@ export const getReviews = async (req, res) => {
 
 export const getReviewsByGym = async (req, res) => {
   try {
-    const { rows } = await pool.query(
-      `SELECT r.*, u.username
-       FROM reviews_and_ratings r
-       JOIN users u ON u.user_id = r.user_id
-       WHERE r.gym_id = $1
-       ORDER BY r.created_at DESC`, [req.params.id])
+    const rows = await findReviewsByGym(req.params.id)
     res.status(200).json(rows)
   } catch (error) {
     res.status(500).json({ error: error.message })

@@ -1,4 +1,5 @@
 import { pool } from '../config/database.js'
+import { findInventoryByGym } from '../services/equipmentInventory.js'
 
 const fields = ['quantity', 'condition', 'last_updated']
 
@@ -14,12 +15,7 @@ export const getInventory = async (req, res) => {
 // GET /api/gyms/:id/equipment: one gym's equipment, with each type's name and category
 export const getInventoryByGym = async (req, res) => {
   try {
-    const { rows } = await pool.query(
-      `SELECT ei.*, et.name, et.category
-       FROM equipment_inventory ei
-       JOIN equipment_types et ON et.equipment_type_id = ei.equipment_type_id
-       WHERE ei.gym_id = $1
-       ORDER BY et.name`, [req.params.id])
+    const rows = await findInventoryByGym(req.params.id)
     res.status(200).json(rows)
   } catch (error) {
     res.status(500).json({ error: error.message })

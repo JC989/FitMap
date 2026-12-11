@@ -10,6 +10,7 @@ import maintenanceRequestsRouter from './routes/maintenanceRequests.js';
 import trainerBookingsRouter from './routes/trainerBookings.js';
 import promotionsRouter from './routes/promotions.js';
 import reportsRouter from './routes/reports.js';
+import chatRouter from './routes/chat.js';
 import cors from 'cors';
 
 const app = express(); // Create an instance of the Express application
@@ -26,6 +27,7 @@ app.use('/api/maintenance-requests', maintenanceRequestsRouter)
 app.use('/api/trainer-bookings', trainerBookingsRouter)
 app.use('/api/promotions', promotionsRouter)
 app.use('/api/reports', reportsRouter)
+app.use('/api/chat', chatRouter)
 
 // Define a route for the root URL
 app.get('/', (req, res) => {
