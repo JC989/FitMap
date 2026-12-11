@@ -4,6 +4,7 @@ import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
 import Navbar from './components/Navbar'
 import Home from './pages/Home'
 import Explore from './pages/Explore'
+import GymDetails from './pages/GymDetails'
 
 import './App.css'
 
@@ -57,15 +58,7 @@ function App() {
           }
         />
 
-<Route
-  path="/gyms/:gymId"
-  element={
-    <PlaceholderPage
-      title="Gym Details"
-      description="View equipment, reviews and accessibility information."
-    />
-  }
-/>
+<Route path="/gyms/:gymId" element={<GymDetails />} />
 
         <Route
           path="*"

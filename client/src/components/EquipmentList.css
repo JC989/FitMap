@@ -1,0 +1,106 @@
+
+.equipment-list {
+  display: grid;
+  gap: 12px;
+}
+
+.equipment-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-white);
+}
+
+.equipment-icon {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-light-blue);
+  color: var(--color-primary-dark);
+  border-radius: var(--radius-md);
+}
+
+.equipment-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.equipment-info h3 {
+  font-size: 16px;
+  margin-bottom: 5px;
+}
+
+.equipment-info p {
+  color: var(--color-muted);
+  font-size: 13px;
+  margin-bottom: 5px;
+  text-transform: capitalize;
+}
+
+.equipment-quantity {
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.equipment-condition {
+  padding: 7px 11px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.equipment-condition.good {
+  background: #eaf5ed;
+  color: #27834e;
+}
+
+.equipment-condition.fair {
+  background: #fff5df;
+  color: #956719;
+}
+
+.equipment-condition.needs_repair {
+  background: #fff0e4;
+  color: #a65c20;
+}
+
+.equipment-condition.out_of_service {
+  background: #fce8e8;
+  color: #b93636;
+}
+
+.equipment-condition.unknown {
+  background: var(--color-surface);
+  color: var(--color-muted);
+}
+
+.equipment-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 35px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-muted);
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .equipment-item {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .equipment-icon {
+    width: 40px;
+    height: 40px;
+  }
+}
