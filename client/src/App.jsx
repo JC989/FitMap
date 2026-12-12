@@ -6,6 +6,7 @@ import Home from './pages/Home'
 import Explore from './pages/Explore'
 import GymDetails from './pages/GymDetails'
 import About from './pages/About'
+import Municipal from './pages/Municipal'
 
 import './App.css'
 
@@ -41,15 +42,7 @@ function App() {
 
         <Route path="/about" element={<About />} />
 
-        <Route
-          path="/municipal"
-          element={
-            <PlaceholderPage
-              title="Municipal Portal"
-              description="Manage gyms, equipment and maintenance requests."
-            />
-          }
-        />
+        <Route path="/municipal" element={<Municipal />} />
 
         <Route path="/gyms/:gymId" element={<GymDetails />} />
 
