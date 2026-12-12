@@ -15,9 +15,13 @@ import './GymCard.css'
 function GymCard({ gym, selected = false, onSelect }) {
   const [failedPhoto, setFailedPhoto] = useState(null)
 
-  const location = [gym.city, gym.state]
+  // Display city, state and ZIP code
+  const location = [
+    [gym.city, gym.state].filter(Boolean).join(', '),
+    gym.zip_code,
+  ]
     .filter(Boolean)
-    .join(', ')
+    .join(' ')
 
   const reviewCount = Number(gym.review_count || 0)
 
@@ -77,6 +81,11 @@ function GymCard({ gym, selected = false, onSelect }) {
           ) : (
             <span>No reviews yet</span>
           )}
+        </div>
+
+        {/* Display free access information */}
+        <div className="gym-card-free-access">
+          Free Access
         </div>
 
         {gym.wheelchair_accessible && (

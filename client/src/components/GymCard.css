@@ -93,6 +93,19 @@
   color: var(--color-muted);
 }
 
+/* Free access label */
+.gym-card-free-access {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 9px;
+  margin-bottom: 12px;
+  background: #f3f4f6;
+  color: var(--color-black);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .gym-card-accessibility {
   color: var(--color-primary-dark);
 }
