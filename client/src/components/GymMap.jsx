@@ -41,6 +41,15 @@ function createGymIcon(active = false) {
 const defaultIcon = createGymIcon()
 const activeIcon = createGymIcon(true)
 
+// Custom marker for the user's current location
+const userLocationIcon = L.divIcon({
+  className: 'fitmap-user-marker',
+  html: '<div class="user-location-dot"></div>',
+  iconSize: [18, 18],
+  iconAnchor: [9, 9],
+  popupAnchor: [0, -12],
+})
+
 function getCoordinates(gym) {
   if (
     gym.latitude == null ||
@@ -66,6 +75,16 @@ function getCoordinates(gym) {
   return [lat, lng]
 }
 
+// Validate the user's location before displaying it
+function getUserCoordinates(userLocation) {
+  if (!userLocation) return null
+
+  return getCoordinates({
+    latitude: userLocation.lat,
+    longitude: userLocation.lng,
+  })
+}
+
 function MapFocus({ gyms, selectedGym, userLocation }) {
   const map = useMap()
 
@@ -79,11 +98,10 @@ function MapFocus({ gyms, selectedGym, userLocation }) {
       }
     }
 
-    if (userLocation) {
-      map.flyTo(
-        [userLocation.lat, userLocation.lng],
-        13
-      )
+    const userCoordinates = getUserCoordinates(userLocation)
+
+    if (userCoordinates) {
+      map.flyTo(userCoordinates, 13)
       return
     }
 
@@ -109,6 +127,8 @@ function GymMap({
   highlightedGymIds = [],
   userLocation = null,
 }) {
+  const userCoordinates = getUserCoordinates(userLocation)
+
   return (
     <div className="gym-map-wrapper">
       <MapContainer
@@ -152,6 +172,10 @@ function GymMap({
                 <div className="gym-map-popup">
                   <strong>{gym.name}</strong>
 
+                  {gym.street_address && (
+                    <p>{gym.street_address}</p>
+                  )}
+
                   <p>
                     {[gym.city, gym.state]
                       .filter(Boolean)
@@ -162,6 +186,12 @@ function GymMap({
                     <p>
                       Rating: {gym.avg_rating} / 5
                     </p>
+                  )}
+
+                  <p>Free Access</p>
+
+                  {gym.wheelchair_accessible && (
+                    <p>Wheelchair Accessible</p>
                   )}
 
                   <Link
@@ -175,6 +205,16 @@ function GymMap({
             </Marker>
           )
         })}
+
+        {/* Display the user's current location */}
+        {userCoordinates && (
+          <Marker
+            position={userCoordinates}
+            icon={userLocationIcon}
+          >
+            <Popup>Your current location</Popup>
+          </Marker>
+        )}
       </MapContainer>
     </div>
   )

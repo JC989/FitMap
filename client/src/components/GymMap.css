@@ -80,3 +80,19 @@
     min-height: 380px;
   }
 }
+
+/* User location marker */
+.fitmap-user-marker {
+  background: transparent;
+  border: none;
+}
+
+.user-location-dot {
+  width: 18px;
+  height: 18px;
+  background: #2563eb;
+  border: 3px solid white;
+  border-radius: 50%;
+  box-sizing: border-box;
+  box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.2);
+}
