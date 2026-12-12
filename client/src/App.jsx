@@ -5,6 +5,7 @@ import Navbar from './components/Navbar'
 import Home from './pages/Home'
 import Explore from './pages/Explore'
 import GymDetails from './pages/GymDetails'
+import About from './pages/About'
 
 import './App.css'
 
@@ -36,17 +37,9 @@ function App() {
       <Routes>
         <Route path="/" element={<Home />} />
 
-       <Route path="/explore" element={<Explore />} />
+        <Route path="/explore" element={<Explore />} />
 
-        <Route
-          path="/about"
-          element={
-            <PlaceholderPage
-              title="About FitMap"
-              description="Connecting communities through free outdoor fitness."
-            />
-          }
-        />
+        <Route path="/about" element={<About />} />
 
         <Route
           path="/municipal"
@@ -58,7 +51,7 @@ function App() {
           }
         />
 
-<Route path="/gyms/:gymId" element={<GymDetails />} />
+        <Route path="/gyms/:gymId" element={<GymDetails />} />
 
         <Route
           path="*"
