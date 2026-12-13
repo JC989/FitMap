@@ -46,6 +46,23 @@ import {
 
 
 
+import {
+    getReviews,
+    getReviewsByGym,
+    getReview,
+    createReview,
+    updateReview,
+    deleteReview
+  } from '../controllers/reviews.js';
+
+  import {
+    getTrainerBookings,
+    getTrainerBookingById,
+    createTrainerBooking,
+    updateTrainerBooking,
+    deleteTrainerBooking
+  } from '../controllers/trainerBookings.js';
+
 
 function mockResponse() {
   return {
@@ -2905,4 +2922,601 @@ test('Maintenance update rejects malformed request bodies', async (t) => {
     assert.deepEqual(res.body, {
       error: 'Internal server error'
     })
+  })
+
+
+  // ======================================================
+  // BATCH 5: REVIEW AND TRAINER BOOKING SECURITY TESTS
+  // ======================================================
+
+  test('Review creation prevents identity spoofing', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.deepEqual(params, [7, 5, 4, 'Great gym'])
+      assert.ok(!sql.includes('created_at'))
+
+      return {
+        rows: [{ user_id: 7, gym_id: 5, rating: 4 }]
+      }
+    })
+
+    const res = mockResponse()
+
+    await createReview({
+      user: { user_id: 7, role: 'visitor' },
+      body: {
+        user_id: 999,
+        gym_id: 5,
+        rating: 4,
+        comment: 'Great gym',
+        created_at: '2000-01-01'
+      }
+    }, res)
+
+    assert.equal(res.statusCode, 201)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Review creation rejects invalid ratings and malformed bodies', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid review reached database')
+    })
+
+    const bodies = [
+      null,
+      [],
+      {},
+      { gym_id: 5, rating: 0 },
+      { gym_id: 5, rating: 6 },
+      { gym_id: 5, rating: 2.5 },
+      { gym_id: 5, rating: '4' },
+      { gym_id: -1, rating: 4 },
+      { gym_id: 5, rating: 4, comment: 123 }
+    ]
+
+    for (const body of bodies) {
+      const res = mockResponse()
+
+      await createReview({
+        user: { user_id: 7 },
+        body
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Reviews reject unsafe or invalid photo URLs', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid URL reached database')
+    })
+
+    const urls = [
+      'javascript:alert(1)',
+      'data:text/html,test',
+      'file:///etc/passwd',
+      'not-a-url',
+      'https://example.com/' + 'x'.repeat(500)
+    ]
+
+    for (const photo_url of urls) {
+      const res = mockResponse()
+
+      await createReview({
+        user: { user_id: 7 },
+        body: { gym_id: 5, rating: 4, photo_url }
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('User cannot update another user review', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Unauthorized update reached database')
+    })
+
+    const res = mockResponse()
+
+    await updateReview({
+      user: { user_id: 7 },
+      params: { userId: '999', gymId: '5' },
+      body: { rating: 1 }
+    }, res)
+
+    assert.equal(res.statusCode, 403)
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('User can update own review without changing protected fields', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /WHERE user_id = \$2/)
+      assert.match(sql, /AND gym_id = \$3/)
+      assert.deepEqual(params, [5, 7, '5'])
+
+      return {
+        rows: [{ user_id: 7, gym_id: 5, rating: 5 }]
+      }
+    })
+
+    const res = mockResponse()
+
+    await updateReview({
+      user: { user_id: 7 },
+      params: { userId: '7', gymId: '5' },
+      body: {
+        rating: 5,
+        user_id: 999,
+        gym_id: 999,
+        created_at: '2000-01-01'
+      }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Review updates reject protected-field-only requests', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid update reached database')
+    })
+
+    const res = mockResponse()
+
+    await updateReview({
+      user: { user_id: 7 },
+      params: { userId: '7', gymId: '5' },
+      body: { user_id: 999, gym_id: 999 }
+    }, res)
+
+    assert.equal(res.statusCode, 400)
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('User cannot delete another user review', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Unauthorized deletion reached database')
+    })
+
+    const res = mockResponse()
+
+    await deleteReview({
+      user: { user_id: 7 },
+      params: { userId: '999', gymId: '5' }
+    }, res)
+
+    assert.equal(res.statusCode, 403)
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('User can delete own review', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /WHERE user_id = \$1 AND gym_id = \$2/)
+      assert.deepEqual(params, [7, '5'])
+
+      return { rowCount: 1 }
+    })
+
+    const res = mockResponse()
+
+    await deleteReview({
+      user: { user_id: 7 },
+      params: { userId: '7', gymId: '5' }
+    }, res)
+
+    assert.equal(res.statusCode, 204)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Review controllers reject invalid IDs', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid ID reached database')
+    })
+
+    for (const id of ['abc', '0', '-1', '1.5', '2147483648']) {
+      for (const controller of [getReview, updateReview, deleteReview]) {
+        for (const params of [
+          { userId: id, gymId: '5' },
+          { userId: '7', gymId: id }
+        ]) {
+          const res = mockResponse()
+
+          await controller({
+            user: { user_id: 7 },
+            params,
+            body: { rating: 4 }
+          }, res)
+
+          assert.equal(res.statusCode, 400)
+        }
+      }
+
+      const res = mockResponse()
+
+      await getReviewsByGym({
+        params: { id }
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Duplicate review creation returns a safe conflict response', async (t) => {
+    t.mock.method(pool, 'query', async () => {
+      throw Object.assign(new Error('Internal constraint details'), {
+        code: '23505'
+      })
+    })
+
+    const res = mockResponse()
+
+    await createReview({
+      user: { user_id: 7 },
+      body: { gym_id: 5, rating: 4 }
+    }, res)
+
+    assert.equal(res.statusCode, 409)
+    assert.ok(!JSON.stringify(res.body).includes('Internal constraint'))
+  })
+
+  test('Public review retrieval hides internal database errors', async (t) => {
+    t.mock.method(pool, 'query', async () => {
+      throw new Error('Sensitive database details')
+    })
+
+    const res = mockResponse()
+
+    await getReviews({}, res)
+
+    assert.equal(res.statusCode, 500)
+    assert.deepEqual(res.body, {
+      error: 'Internal server error'
+    })
+  })
+
+  test('Public gym review retrieval preserves existing service', async (t) => {
+    const reviews = [
+      { user_id: 7, gym_id: 5, rating: 4, username: 'tester' }
+    ]
+
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /JOIN users/)
+      assert.deepEqual(params, ['5'])
+
+      return { rows: reviews }
+    })
+
+    const res = mockResponse()
+
+    await getReviewsByGym({
+      params: { id: '5' }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.deepEqual(res.body, reviews)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  // ======================================================
+  // TRAINER BOOKING TESTS
+  // ======================================================
+
+  const validBookingBody = () => ({
+    client_id: 8,
+    gym_id: 5,
+    session_start: new Date(
+      Date.now() + 86400000
+    ).toISOString(),
+    duration_min: 60,
+    price: 100
+  })
+
+  test('Booking lists are restricted to authenticated participants', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /WHERE trainer_id = \$1 OR client_id = \$1/)
+      assert.deepEqual(params, [7])
+
+      return { rows: [{ booking_id: 1 }] }
+    })
+
+    const res = mockResponse()
+
+    await getTrainerBookings({
+      user: { user_id: 7 }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Unrelated users cannot retrieve private bookings', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /AND \(trainer_id = \$2 OR client_id = \$2\)/)
+      assert.deepEqual(params, ['12', 7])
+
+      return { rows: [] }
+    })
+
+    const res = mockResponse()
+
+    await getTrainerBookingById({
+      user: { user_id: 7 },
+      params: { id: '12' }
+    }, res)
+
+    assert.equal(res.statusCode, 404)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Non-trainers cannot create bookings', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Unauthorized creation reached database')
+    })
+
+    for (const role of [
+      'visitor', 'business', 'developer', 'municipal_admin'
+    ]) {
+      const res = mockResponse()
+
+      await createTrainerBooking({
+        user: { user_id: 7, role },
+        body: validBookingBody()
+      }, res)
+
+      assert.equal(res.statusCode, 403)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Booking creation controls trainer identity and platform fee', async (t) => {
+    const body = {
+      ...validBookingBody(),
+      trainer_id: 999,
+      platform_fee: 0,
+      booking_id: 999,
+      status: 'completed'
+    }
+
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.ok(!sql.includes('booking_id'))
+      assert.ok(!sql.includes('status'))
+
+      assert.deepEqual(params, [
+        7,
+        8,
+        5,
+        body.session_start,
+        60,
+        100,
+        '15.00'
+      ])
+
+      return {
+        rows: [{
+          booking_id: 1,
+          trainer_id: 7,
+          platform_fee: '15.00',
+          status: 'booked'
+        }]
+      }
+    })
+
+    const res = mockResponse()
+
+    await createTrainerBooking({
+      user: { user_id: 7, role: 'trainer' },
+      body
+    }, res)
+
+    assert.equal(res.statusCode, 201)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Booking commission is rounded to the nearest cent', async (t) => {
+    t.mock.method(pool, 'query', async (sql, params) => {
+      assert.equal(params[5], 19.99)
+      assert.equal(params[6], '3.00')
+
+      return { rows: [{ booking_id: 1 }] }
+    })
+
+    const res = mockResponse()
+
+    await createTrainerBooking({
+      user: { user_id: 7, role: 'trainer' },
+      body: {
+        ...validBookingBody(),
+        price: 19.99
+      }
+    }, res)
+
+    assert.equal(res.statusCode, 201)
+  })
+
+  test('Booking creation rejects invalid data', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid booking reached database')
+    })
+
+    const bodies = [
+      null,
+      [],
+      {},
+      { ...validBookingBody(), client_id: 7 },
+      { ...validBookingBody(), client_id: -1 },
+      { ...validBookingBody(), gym_id: 0 },
+      { ...validBookingBody(), duration_min: 0 },
+      { ...validBookingBody(), duration_min: 1.5 },
+      { ...validBookingBody(), price: -1 },
+      { ...validBookingBody(), price: 10.999 },
+      { ...validBookingBody(), price: 1000000 },
+      { ...validBookingBody(), session_start: 'invalid' },
+      { ...validBookingBody(), session_start: '2000-01-01T12:00:00Z' },
+      { ...validBookingBody(), session_start: '2099-02-30T12:00:00Z' },
+      { ...validBookingBody(), session_start: '2099-01-01T24:00:00Z' },
+      { ...validBookingBody(), session_start: '2099-01-01T12:00:00' }
+    ]
+
+    for (const body of bodies) {
+      const res = mockResponse()
+
+      await createTrainerBooking({
+        user: { user_id: 7, role: 'trainer' },
+        body
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Clients cannot complete trainer bookings', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Unauthorized completion reached database')
+    })
+
+    const res = mockResponse()
+
+    await updateTrainerBooking({
+      user: { user_id: 8, role: 'visitor' },
+      params: { id: '12' },
+      body: { status: 'completed' }
+    }, res)
+
+    assert.equal(res.statusCode, 403)
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Booking completion is scoped to assigned trainer and started session', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /AND status = 'booked'/)
+      assert.match(sql, /trainer_id = \$3/)
+      assert.match(sql, /session_start <= now\(\)/)
+      assert.deepEqual(params, ['completed', '12', 7])
+
+      return {
+        rows: [{ booking_id: 12, status: 'completed' }]
+      }
+    })
+
+    const res = mockResponse()
+
+    await updateTrainerBooking({
+      user: { user_id: 7, role: 'trainer' },
+      params: { id: '12' },
+      body: {
+        status: 'completed',
+        price: 0,
+        platform_fee: 0,
+        trainer_id: 999,
+        client_id: 999
+      }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Booking cancellation is restricted to participants and booked status', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /AND status = 'booked'/)
+      assert.match(sql, /\(trainer_id = \$3 OR client_id = \$3\)/)
+      assert.deepEqual(params, ['cancelled', '12', 8])
+
+      return {
+        rows: [{ booking_id: 12, status: 'cancelled' }]
+      }
+    })
+
+    const res = mockResponse()
+
+    await updateTrainerBooking({
+      user: { user_id: 8, role: 'visitor' },
+      params: { id: '12' },
+      body: { status: 'cancelled' }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Booking updates reject invalid transitions and financial-only changes', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid transition reached database')
+    })
+
+    const bodies = [
+      null,
+      [],
+      {},
+      { status: 'booked' },
+      { status: 'invalid' },
+      { price: 0 },
+      { platform_fee: 0 },
+      { trainer_id: 999 },
+      { client_id: 999 }
+    ]
+
+    for (const body of bodies) {
+      const res = mockResponse()
+
+      await updateTrainerBooking({
+        user: { user_id: 7, role: 'trainer' },
+        params: { id: '12' },
+        body
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Unavailable or unauthorized booking transitions return 404', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /AND status = 'booked'/)
+      assert.deepEqual(params, ['cancelled', '12', 999])
+
+      return { rows: [] }
+    })
+
+    const res = mockResponse()
+
+    await updateTrainerBooking({
+      user: { user_id: 999, role: 'visitor' },
+      params: { id: '12' },
+      body: { status: 'cancelled' }
+    }, res)
+
+    assert.equal(res.statusCode, 404)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Permanent booking deletion is prohibited', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Booking deletion reached database')
+    })
+
+    for (const role of [
+      'visitor', 'trainer', 'developer',
+      'municipal_admin', 'business'
+    ]) {
+      const res = mockResponse()
+
+      await deleteTrainerBooking({
+        user: { user_id: 7, role },
+        params: { id: '12' }
+      }, res)
+
+      assert.equal(res.statusCode, 403)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
   })
