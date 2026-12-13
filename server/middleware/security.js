@@ -75,7 +75,10 @@ export const handleApiError = (error, req, res, next) => {
     })
   }
 
-  console.error('Unhandled API error:', error)
+  console.error(
+    'Unhandled API error:',
+    error.code || error.name || 'UnknownError'
+  )
 
   return res.status(500).json({
     error: 'Internal server error'

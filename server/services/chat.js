@@ -132,7 +132,10 @@ const runTool = async (call, location) => {
   }
 
   if (call.name === 'find_gyms_nearby') {
-    const radius = args.radius_km ?? 5
+    const radius = args.radius_km === undefined
+  ? 5
+  : args.radius_km
+
 
     if (!Number.isFinite(radius) ||
         radius <= 0 ||
@@ -222,6 +225,10 @@ export const generateChatReply = async (message, history = [], location) => {
     }
 
     response = await chat.sendMessage({ message: toolResults })
+  }
+
+  if (response.functionCalls?.length) {
+    throw new Error('Chat tool execution limit exceeded')
   }
 
   return {

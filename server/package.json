@@ -4,9 +4,10 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
-    "start": "nodemon server.js",
+    "start": "node server.js",
     "reset": "node config/reset.js",
-    "test": "node --test"
+    "test": "node --test",
+    "dev": "nodemon server.js"
   },
   "keywords": [],
   "author": "",
@@ -21,7 +22,9 @@
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
     "express-session": "^1.19.0",
-    "nodemon": "^3.1.14",
     "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
   }
 }
