@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "nodemon server.js",
-    "reset": "node config/reset.js"
+    "reset": "node config/reset.js",
+    "test": "node --test"
   },
   "keywords": [],
   "author": "",
