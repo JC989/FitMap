@@ -8,6 +8,10 @@ import GymDetails from './pages/GymDetails'
 import About from './pages/About'
 import Municipal from './pages/Municipal'
 import Admin from './pages/Admin'
+import Login from './pages/Login'
+
+import { AuthProvider } from './context/AuthContext'
+import ProtectedRoute from './components/ProtectedRoute'
 
 import './App.css'
 
@@ -34,31 +38,54 @@ function PlaceholderPage({ title, description }) {
 function App() {
   return (
     <BrowserRouter>
-      <Navbar />
+      <AuthProvider>
+        <Navbar />
 
-      <Routes>
-        <Route path="/" element={<Home />} />
+        <Routes>
+          <Route path="/" element={<Home />} />
 
-        <Route path="/explore" element={<Explore />} />
+          <Route path="/explore" element={<Explore />} />
 
-        <Route path="/about" element={<About />} />
+          <Route path="/about" element={<About />} />
 
-        <Route path="/municipal" element={<Municipal />} />
+          <Route path="/login" element={<Login />} />
 
-        <Route path="/admin" element={<Admin />} />
-        
-        <Route path="/gyms/:gymId" element={<GymDetails />} />
+          <Route
+            path="/municipal"
+            element={
+              <ProtectedRoute
+                roles={['municipal_admin', 'developer']}
+              >
+                <Municipal />
+              </ProtectedRoute>
+            }
+          />
 
-        <Route
-          path="*"
-          element={
-            <PlaceholderPage
-              title="Page not found"
-              description="The page you are looking for does not exist."
-            />
-          }
-        />
-      </Routes>
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute roles={['developer']}>
+                <Admin />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/gyms/:gymId"
+            element={<GymDetails />}
+          />
+
+          <Route
+            path="*"
+            element={
+              <PlaceholderPage
+                title="Page not found"
+                description="The page you are looking for does not exist."
+              />
+            }
+          />
+        </Routes>
+      </AuthProvider>
     </BrowserRouter>
   )
 }

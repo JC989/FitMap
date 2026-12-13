@@ -1,11 +1,21 @@
+
 import express from 'express'
-import { getTrainerBookings, getTrainerBookingById, createTrainerBooking, updateTrainerBooking, deleteTrainerBooking } from '../controllers/trainerBookings.js'
+import {
+  getTrainerBookings,
+  getTrainerBookingById,
+  createTrainerBooking,
+  updateTrainerBooking,
+  deleteTrainerBooking
+} from '../controllers/trainerBookings.js'
+import { requireAuth } from '../middleware/auth.js'
 
 const router = express.Router()
-router.get('/', getTrainerBookings)
-router.get('/:id', getTrainerBookingById)
-router.post('/', createTrainerBooking)
-router.patch('/:id', updateTrainerBooking)
-router.delete('/:id', deleteTrainerBooking)
+
+router.get('/', requireAuth, getTrainerBookings)
+router.get('/:id', requireAuth, getTrainerBookingById)
+
+router.post('/', requireAuth, createTrainerBooking)
+router.patch('/:id', requireAuth, updateTrainerBooking)
+router.delete('/:id', requireAuth, deleteTrainerBooking)
 
 export default router

@@ -6,6 +6,7 @@ const API_BASE_URL = (
 export async function apiRequest(endpoint, options = {}) {
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...options.headers,
@@ -13,11 +14,17 @@ export async function apiRequest(endpoint, options = {}) {
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
+    const data = await response.json().catch(() => ({}))
 
-    throw new Error(
-      error.error || error.message || `Request failed: ${response.status}`
+    const error = new Error(
+      data.error ||
+      data.message ||
+      `Request failed: ${response.status}`
     )
+
+    error.status = response.status
+
+    throw error
   }
 
   if (response.status === 204) {
