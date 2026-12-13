@@ -1,4 +1,7 @@
 
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import express from 'express';
 import session from 'express-session';
 import cors from 'cors';
@@ -21,6 +24,15 @@ import {
   protectOrigin,
   handleApiError
 } from './middleware/security.js';
+
+// Built React app (client/dist). It exists after `npm run build` in client,
+// which the Dockerfile does. In local dev, Vite serves the frontend instead.
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const clientDist = path.resolve(__dirname, '../client/dist');
+const clientIndex = path.join(clientDist, 'index.html');
+
+const isApiPath = (urlPath) =>
+  urlPath === '/api' || urlPath.startsWith('/api/');
 
 export function createApp({
   sessionStore,
@@ -79,11 +91,33 @@ export function createApp({
   app.use('/api/reports', reportsRouter);
   app.use('/api/chat', chatRouter);
 
-  app.get('/', (req, res) => {
-    res.status(200).send(
-      '<h1 style="text-align: center; margin-top: 50px;"> FitMap API is running! </h1>'
-    );
-  });
+  if (fs.existsSync(clientIndex)) {
+    // One service for the website and the API (Render), so login cookies stay same-origin.
+    // OpenStreetMap tiles need a Referer header, so website pages use a looser
+    // referrer policy than the API's no-referrer.
+    app.use((req, res, next) => {
+      if (!isApiPath(req.path)) {
+        res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+      }
+      next();
+    });
+
+    app.use(express.static(clientDist));
+
+    // Send page URLs like /explore or /gyms/3 to React Router
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || isApiPath(req.path)) {
+        return next();
+      }
+      res.sendFile(clientIndex);
+    });
+  } else {
+    app.get('/', (req, res) => {
+      res.status(200).send(
+        '<h1 style="text-align: center; margin-top: 50px;"> FitMap API is running! </h1>'
+      );
+    });
+  }
 
   app.use(handleApiError);
 
