@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { authService } from '../services/authService';
+import { useAuth } from '../context/useAuth'
 import './Login.css';
 
 export default function Login() {
-  const navigate = useNavigate();
+    const navigate = useNavigate();
+    const { login, register, loading: authLoading } = useAuth();
 
   const [isRegistering, setIsRegistering] = useState(false);
   const [username, setUsername] = useState('');
@@ -13,29 +14,36 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
 
-    try {
-      if (isRegistering) {
-        await authService.register(username, email, password);
-      }
+async function handleSubmit(e) {
+  e.preventDefault();
 
-      const { user } = await authService.login(email, password);
+  if (authLoading || loading) return;
 
-      if (user.role === 'municipal_admin') {
-        navigate('/municipal');
-      } else {
-        navigate('/');
-      }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
+  setError('');
+  setLoading(true);
+
+  try {
+    if (isRegistering) {
+      await register(username, email, password);
     }
+
+    const user = await login(email, password);
+
+    if (user.role === 'municipal_admin') {
+      navigate('/municipal', { replace: true });
+    } else if (user.role === 'developer') {
+      navigate('/admin', { replace: true });
+    } else {
+      navigate('/', { replace: true });
+    }
+  } catch (err) {
+    setError(err.message);
+  } finally {
+    setLoading(false);
   }
+}
+
 
   function toggleMode() {
     setIsRegistering(!isRegistering);
@@ -103,7 +111,7 @@ export default function Login() {
           <button
             className="auth-submit"
             type="submit"
-            disabled={loading}
+            disabled={loading || authLoading}
           >
             {loading
               ? 'Please wait...'
@@ -121,7 +129,7 @@ export default function Login() {
           <button
             type="button"
             onClick={toggleMode}
-            disabled={loading}
+            disabled={loading || authLoading}
           >
             {isRegistering ? 'Sign In' : 'Sign Up'}
           </button>

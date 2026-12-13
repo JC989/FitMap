@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { municipalService } from '../services/municipalService';
 import { gymService } from '../services/gymService';
 import './Municipal.css';
+import { useAuth } from '../context/useAuth';
 import TableauDashboard from '../components/TableauDashboard';
 import MaintenanceManager from '../components/MaintenanceManager'
 
@@ -56,6 +57,9 @@ function EmptyState({ message }) {
 }
 
 function Municipal() {
+  const { user } = useAuth();
+  const isDeveloper = user?.role === 'developer';
+  const assignedMunicipalId = String(user?.municipal_id ?? '');
   const [municipalities, setMunicipalities] = useState([]);
   const [gyms, setGyms] = useState([]);
   const [inventory, setInventory] = useState([]);
@@ -99,7 +103,12 @@ function Municipal() {
 
         if (cancelled) return;
 
-        setMunicipalities(municipalData);
+        const allowedMunicipalities = isDeveloper
+          ? municipalData
+          : municipalData.filter(
+              (item) => String(item.municipal_id) === assignedMunicipalId
+            );
+        setMunicipalities(allowedMunicipalities);
         setGyms(gymData);
         setInventory(inventoryData);
         setEquipmentTypes(equipmentData);
@@ -107,11 +116,11 @@ function Municipal() {
         setAnalytics(analyticsData);
 
         setSelectedId((current) =>
-          municipalData.some(
+          allowedMunicipalities.some(
             (item) => String(item.municipal_id) === current
           )
             ? current
-            : String(municipalData[0]?.municipal_id ?? '')
+            : String(allowedMunicipalities[0]?.municipal_id ?? '')
         );
       } catch (err) {
         if (!cancelled) {
@@ -127,7 +136,7 @@ function Municipal() {
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, isDeveloper, assignedMunicipalId]);
 
   // Load the repair queue for the selected municipality.
   useEffect(() => {
@@ -301,10 +310,12 @@ function Municipal() {
             <select
               id="municipality"
               value={selectedId}
-              disabled={loading || !municipalities.length}
-              onChange={(event) =>
-                setSelectedId(event.target.value)
-              }
+              disabled={loading || !municipalities.length || !isDeveloper}
+              onChange={(event) => {
+                if (isDeveloper) {
+                  setSelectedId(event.target.value);
+                }
+              }}
             >
               {!municipalities.length && (
                 <option value="">No municipalities</option>
@@ -332,8 +343,10 @@ function Municipal() {
         </div>
 
         <p className="municipal-notice">
-          Read-only dashboard preview. Selecting a municipality
-          does not authenticate an administrator.
+          {isDeveloper
+            ? 'Developer access: You may view all municipalities.'
+            : 'Municipal administrator access: You may view your assigned municipality only.'}
+          {' '}Maintenance actions remain in preview mode.
         </p>
 
         {loading ? (
@@ -597,8 +610,10 @@ function Municipal() {
                   <h2>Equipment Availability by Location</h2>
 
                   <p className="municipal-muted">
-                    Network-wide report covering all municipalities.
-                    These figures represent installed equipment,
+                    {isDeveloper
+                      ? 'Network-wide report covering all municipalities.'
+                      : 'Report covering your assigned municipality.'}
+                    {' '}These figures represent installed equipment,
                     not measured visitor demand.
                   </p>
 
@@ -633,7 +648,7 @@ function Municipal() {
                   )}
                 </section>
 
-                <TableauDashboard />
+                {isDeveloper && <TableauDashboard />}
 
               </>
             )}
