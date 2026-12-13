@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { requireRole } from '../middleware/auth.js';
 import { pool } from '../config/database.js';
-import { createGym, updateGym, deleteGym } from '../controllers/gyms.js';
+
+import {
+  createGym,
+  updateGym,
+  deleteGym
+} from '../controllers/gyms.js';
+
 import {
   createMaintenanceRequest,
   getMaintenanceRequests,
@@ -12,13 +18,34 @@ import {
   deleteMaintenanceRequest,
   getRepairQueue,
   scheduleMaintenanceRequest
-} from '../controllers/maintenanceRequests.js'
+} from '../controllers/maintenanceRequests.js';
 
 import {
   createInventoryItem,
   updateInventoryItem,
   deleteInventoryItem
 } from '../controllers/equipmentInventory.js';
+
+import {
+  getMunicipalEntities,
+  getMunicipalEntityById,
+  createMunicipalEntity,
+  updateMunicipalEntity,
+  deleteMunicipalEntity
+} from '../controllers/municipalEntities.js';
+
+import {
+  getPromotions,
+  getPromotionById,
+  createPromotion,
+  updatePromotion,
+  deletePromotion,
+  getPromotionsByGym
+} from '../controllers/promotions.js';
+
+
+
+
 
 function mockResponse() {
   return {
@@ -2424,3 +2451,458 @@ test('Maintenance update rejects malformed request bodies', async (t) => {
 
     assert.equal(query.mock.callCount(), 0);
   });
+
+
+  // ======================================================
+  // BATCH 4: MUNICIPAL ENTITY AND PROMOTION SECURITY TESTS
+  // ======================================================
+
+  test('Developer can manage municipal entities', () => {
+    const req = { user: { role: 'developer' } }
+    const res = mockResponse()
+    let called = false
+
+    requireRole('developer')(req, res, () => {
+      called = true
+    })
+
+    assert.equal(called, true)
+  })
+
+  test('Non-developers cannot manage municipal entities', () => {
+    for (const role of [
+      'visitor', 'municipal_admin', 'trainer', 'business'
+    ]) {
+      const req = { user: { role } }
+      const res = mockResponse()
+
+      requireRole('developer')(req, res, () => {
+        assert.fail('Unauthorized role granted access')
+      })
+
+      assert.equal(res.statusCode, 403)
+    }
+  })
+
+  test('Business users can manage promotions', () => {
+    const req = { user: { role: 'business' } }
+    const res = mockResponse()
+    let called = false
+
+    requireRole('business')(req, res, () => {
+      called = true
+    })
+
+    assert.equal(called, true)
+  })
+
+  test('Non-business users cannot manage promotions', () => {
+    for (const role of [
+      'visitor', 'municipal_admin', 'developer', 'trainer'
+    ]) {
+      const req = { user: { role } }
+      const res = mockResponse()
+
+      requireRole('business')(req, res, () => {
+        assert.fail('Unauthorized role granted access')
+      })
+
+      assert.equal(res.statusCode, 403)
+    }
+  })
+
+  test('Municipal creation ignores protected ID fields', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.ok(!sql.includes('municipal_id'))
+      assert.deepEqual(params, ['Test City', 'city'])
+
+      return {
+        rows: [{ municipal_id: 1, name: 'Test City' }]
+      }
+    })
+
+    const req = {
+      body: {
+        municipal_id: 999,
+        name: 'Test City',
+        entity_type: 'city'
+      }
+    }
+
+    const res = mockResponse()
+
+    await createMunicipalEntity(req, res)
+
+    assert.equal(res.statusCode, 201)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Municipal creation rejects invalid required fields', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid input reached database')
+    })
+
+    const bodies = [
+      null,
+      [],
+      {},
+      { name: '', entity_type: 'city' },
+      { name: 'City' },
+      { name: 'City', entity_type: 'x'.repeat(51) }
+    ]
+
+    for (const body of bodies) {
+      const res = mockResponse()
+
+      await createMunicipalEntity({ body }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Municipal updates reject invalid contact fields and plan tiers', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid input reached database')
+    })
+
+    const bodies = [
+      { plan_tier: 'invalid' },
+      { contact_email: 'not-an-email' },
+      { phone: '1'.repeat(21) },
+      { name: null },
+      { municipal_id: 999 }
+    ]
+
+    for (const body of bodies) {
+      const res = mockResponse()
+
+      await updateMunicipalEntity({
+        params: { id: '1' },
+        body
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Municipal controllers reject invalid IDs', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid ID reached database')
+    })
+
+    const controllers = [
+      getMunicipalEntityById,
+      updateMunicipalEntity,
+      deleteMunicipalEntity
+    ]
+
+    for (const controller of controllers) {
+      for (const id of ['abc', '0', '-1', '1.5', '2147483648']) {
+        const res = mockResponse()
+
+        await controller({
+          params: { id },
+          body: { name: 'Updated City' }
+        }, res)
+
+        assert.equal(res.statusCode, 400)
+      }
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Municipal deletion safely handles foreign key conflicts', async (t) => {
+    t.mock.method(pool, 'query', async () => {
+      throw Object.assign(new Error('Internal constraint details'), {
+        code: '23503'
+      })
+    })
+
+    const res = mockResponse()
+
+    await deleteMunicipalEntity({
+      params: { id: '1' }
+    }, res)
+
+    assert.equal(res.statusCode, 409)
+    assert.ok(!JSON.stringify(res.body).includes('Internal constraint'))
+  })
+
+  test('Municipal retrieval hides internal database errors', async (t) => {
+    t.mock.method(pool, 'query', async () => {
+      throw new Error('Sensitive database details')
+    })
+
+    const res = mockResponse()
+
+    await getMunicipalEntities({}, res)
+
+    assert.equal(res.statusCode, 500)
+    assert.deepEqual(res.body, {
+      error: 'Internal server error'
+    })
+  })
+
+  const validPromotionBody = () => ({
+    gym_id: 5,
+    promo_type: 'offer',
+    title: 'Test promotion',
+    details: 'Test details',
+    start_date: '2027-01-01',
+    end_date: '2027-02-01',
+    fee: 25
+  })
+
+  test('Promotion creation prevents business identity spoofing', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.ok(sql.includes('business_id'))
+      assert.ok(!sql.includes('promotion_id'))
+      assert.equal(params[params.length - 1], 7)
+      assert.ok(!params.includes(999))
+
+      return {
+        rows: [{ promotion_id: 1, business_id: 7 }]
+      }
+    })
+
+    const req = {
+      user: { user_id: 7, role: 'business' },
+      body: {
+        ...validPromotionBody(),
+        business_id: 999,
+        promotion_id: 999
+      }
+    }
+
+    const res = mockResponse()
+
+    await createPromotion(req, res)
+
+    assert.equal(res.statusCode, 201)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Promotion creation supports a null gym ID', async (t) => {
+    t.mock.method(pool, 'query', async (sql, params) => {
+      assert.ok(params.includes(null))
+
+      return {
+        rows: [{ promotion_id: 1, gym_id: null }]
+      }
+    })
+
+    const res = mockResponse()
+
+    await createPromotion({
+      user: { user_id: 7, role: 'business' },
+      body: {
+        ...validPromotionBody(),
+        gym_id: null
+      }
+    }, res)
+
+    assert.equal(res.statusCode, 201)
+  })
+
+  test('Promotion creation rejects invalid input', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid promotion reached database')
+    })
+
+    const bodies = [
+      null,
+      [],
+      {},
+      { ...validPromotionBody(), gym_id: -1 },
+      { ...validPromotionBody(), promo_type: 'invalid' },
+      { ...validPromotionBody(), title: '' },
+      { ...validPromotionBody(), details: 123 },
+      { ...validPromotionBody(), fee: -1 },
+      { ...validPromotionBody(), fee: 1.999 },
+      { ...validPromotionBody(), fee: 100000000 },
+      { ...validPromotionBody(), start_date: '2027-02-30' },
+      { ...validPromotionBody(), end_date: '2026-12-01' }
+    ]
+
+    for (const body of bodies) {
+      const res = mockResponse()
+
+      await createPromotion({
+        user: { user_id: 7, role: 'business' },
+        body
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Business can update own promotion without changing ownership', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /WHERE promotion_id = \$2/)
+      assert.match(sql, /AND business_id = \$3/)
+      assert.ok(!/SET\s+business_id/.test(sql))
+      assert.deepEqual(params, ['Updated title', '12', 7])
+
+      return {
+        rows: [{ promotion_id: 12, business_id: 7 }]
+      }
+    })
+
+    const res = mockResponse()
+
+    await updatePromotion({
+      user: { user_id: 7, role: 'business' },
+      params: { id: '12' },
+      body: {
+        title: 'Updated title',
+        business_id: 999
+      }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Business cannot update another business promotion', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /AND business_id = \$3/)
+      assert.deepEqual(params, ['Updated title', '12', 7])
+
+      return { rows: [] }
+    })
+
+    const res = mockResponse()
+
+    await updatePromotion({
+      user: { user_id: 7, role: 'business' },
+      params: { id: '12' },
+      body: { title: 'Updated title' }
+    }, res)
+
+    assert.equal(res.statusCode, 404)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Promotion update rejects ownership-only changes and invalid data', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid update reached database')
+    })
+
+    const bodies = [
+      null,
+      [],
+      {},
+      { business_id: 999 },
+      { promotion_id: 999 },
+      { fee: -10 },
+      { promo_type: 'invalid' },
+      { start_date: 'invalid' },
+      {
+        start_date: '2027-02-01',
+        end_date: '2027-01-01'
+      }
+    ]
+
+    for (const body of bodies) {
+      const res = mockResponse()
+
+      await updatePromotion({
+        user: { user_id: 7, role: 'business' },
+        params: { id: '12' },
+        body
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Business cannot delete another business promotion', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /AND business_id = \$2/)
+      assert.deepEqual(params, ['12', 7])
+
+      return { rowCount: 0 }
+    })
+
+    const res = mockResponse()
+
+    await deletePromotion({
+      user: { user_id: 7, role: 'business' },
+      params: { id: '12' }
+    }, res)
+
+    assert.equal(res.statusCode, 404)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Business can delete its own promotion', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /AND business_id = \$2/)
+      assert.deepEqual(params, ['12', 7])
+
+      return { rowCount: 1 }
+    })
+
+    const res = mockResponse()
+
+    await deletePromotion({
+      user: { user_id: 7, role: 'business' },
+      params: { id: '12' }
+    }, res)
+
+    assert.equal(res.statusCode, 204)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Promotion controllers reject invalid IDs', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Invalid ID reached database')
+    })
+
+    const controllers = [
+      getPromotionById,
+      updatePromotion,
+      deletePromotion,
+      getPromotionsByGym
+    ]
+
+    for (const controller of controllers) {
+      for (const id of ['abc', '0', '-1', '1.5', '2147483648']) {
+        const res = mockResponse()
+
+        await controller({
+          user: { user_id: 7, role: 'business' },
+          params: { id },
+          body: { title: 'Updated title' }
+        }, res)
+
+        assert.equal(res.statusCode, 400)
+      }
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Promotion retrieval hides internal database errors', async (t) => {
+    t.mock.method(pool, 'query', async () => {
+      throw new Error('Sensitive promotion database details')
+    })
+
+    const res = mockResponse()
+
+    await getPromotions({}, res)
+
+    assert.equal(res.statusCode, 500)
+    assert.deepEqual(res.body, {
+      error: 'Internal server error'
+    })
+  })
