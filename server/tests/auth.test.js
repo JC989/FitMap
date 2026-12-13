@@ -3,6 +3,16 @@ import assert from 'node:assert/strict';
 import { requireRole } from '../middleware/auth.js';
 import { pool } from '../config/database.js';
 import { createGym, updateGym, deleteGym } from '../controllers/gyms.js';
+import {
+  createMaintenanceRequest,
+  getMaintenanceRequests,
+  getMaintenanceRequestById,
+  updateMaintenanceRequest,
+  resolveMaintenanceRequest,
+  deleteMaintenanceRequest,
+  getRepairQueue,
+  scheduleMaintenanceRequest
+} from '../controllers/maintenanceRequests.js'
 
 import {
   createInventoryItem,
@@ -326,3 +336,2091 @@ test('Admin can delete equipment in their municipality', async (t) => {
   assert.equal(res.statusCode, 204);
   assert.equal(query.mock.callCount(), 1);
 });
+
+test('Developer is granted equipment type management access', () => {
+  const req = {
+    user: { role: 'developer' }
+  };
+
+  const res = mockResponse();
+  let nextCalled = false;
+
+  requireRole('developer')(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+});
+
+test('Municipal admin is denied equipment type management access', () => {
+  const req = {
+    user: { role: 'municipal_admin', municipal_id: 1 }
+  };
+
+  const res = mockResponse();
+  let nextCalled = false;
+
+  requireRole('developer')(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(nextCalled, false);
+});
+
+test('Maintenance request creation prevents identity spoofing and protected field manipulation', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: [{
+      request_id: 1,
+      reported_by: 5,
+      status: 'open'
+    }]
+  }));
+
+  const req = {
+    user: {
+      user_id: 5,
+      role: 'visitor'
+    },
+    body: {
+      gym_id: 1,
+      equipment_type_id: 2,
+      description: 'Broken equipment',
+      reported_by: 99,
+      handled_by: 10,
+      status: 'resolved',
+      scheduled_for: '2026-12-20',
+      resolved_at: '2026-12-21'
+    }
+  };
+
+  const res = mockResponse();
+
+  await createMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /reported_by/);
+  assert.doesNotMatch(sql, /handled_by|status|scheduled_for|resolved_at/);
+
+  assert.deepEqual(params, [
+    1,
+    2,
+    'Broken equipment',
+    5
+  ]);
+});
+
+test('Visitor can only list their own maintenance requests', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const req = {
+    user: {
+      user_id: 5,
+      role: 'visitor'
+    }
+  };
+
+  const res = mockResponse();
+
+  await getMaintenanceRequests(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /WHERE reported_by = \$1/);
+  assert.match(sql, /ORDER BY created_at DESC/);
+  assert.deepEqual(params, [5]);
+});
+
+test('Municipal admin can only list maintenance requests in their municipality', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    }
+  };
+
+  const res = mockResponse();
+
+  await getMaintenanceRequests(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /WHERE EXISTS/);
+  assert.match(sql, /outdoor_gyms.gym_id = maintenance_requests.gym_id/);
+  assert.match(sql, /outdoor_gyms.municipal_id = \$1/);
+  assert.match(sql, /ORDER BY created_at DESC/);
+  assert.deepEqual(params, [1]);
+});
+
+test('Developer can list all maintenance requests', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: [
+      { request_id: 1, gym_id: 1, reported_by: 5 },
+      { request_id: 2, gym_id: 7, reported_by: 8 }
+    ]
+  }));
+
+  const req = {
+    user: {
+      user_id: 20,
+      role: 'developer'
+    }
+  };
+
+  const res = mockResponse();
+
+  await getMaintenanceRequests(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.equal(
+    sql,
+    'SELECT * FROM maintenance_requests ORDER BY created_at DESC'
+  );
+
+  assert.deepEqual(params, []);
+});
+
+test('Municipal admin without municipality cannot list maintenance requests', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: null
+    }
+  };
+
+  const res = mockResponse();
+
+  await getMaintenanceRequests(req, res);
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Visitor cannot retrieve another users maintenance request', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const req = {
+    user: {
+      user_id: 5,
+      role: 'visitor'
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await getMaintenanceRequestById(req, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /WHERE request_id = \$1/);
+  assert.match(sql, /AND reported_by = \$2/);
+  assert.deepEqual(params, [12, 5]);
+});
+
+test('Municipal admin cannot retrieve maintenance requests outside their municipality', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await getMaintenanceRequestById(req, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /WHERE request_id = \$1/);
+  assert.match(sql, /AND EXISTS/);
+  assert.match(sql, /outdoor_gyms.gym_id = maintenance_requests.gym_id/);
+  assert.match(sql, /outdoor_gyms.municipal_id = \$2/);
+  assert.deepEqual(params, [12, 1]);
+});
+
+test('Developer can retrieve any maintenance request', async (t) => {
+  const item = {
+    request_id: 12,
+    gym_id: 7,
+    reported_by: 8
+  };
+
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: [item]
+  }));
+
+  const req = {
+    user: {
+      user_id: 20,
+      role: 'developer'
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await getMaintenanceRequestById(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.equal(
+    sql,
+    'SELECT * FROM maintenance_requests WHERE request_id = $1'
+  );
+
+  assert.deepEqual(params, [12]);
+});
+
+test('Municipal admin cannot update maintenance requests outside their municipality', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      description: 'Equipment needs repair'
+    }
+  };
+
+  const res = mockResponse();
+
+  await updateMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /UPDATE maintenance_requests/);
+  assert.match(sql, /SET description = \$1/);
+  assert.match(sql, /WHERE request_id = \$2/);
+  assert.match(sql, /AND EXISTS/);
+  assert.match(sql, /outdoor_gyms.gym_id = maintenance_requests.gym_id/);
+  assert.match(sql, /outdoor_gyms.municipal_id = \$3/);
+
+  assert.deepEqual(params, [
+    'Equipment needs repair',
+    12,
+    1
+  ]);
+});
+
+test('Municipal admin can update maintenance requests in their municipality', async (t) => {
+  const updatedRequest = {
+    request_id: 12,
+    gym_id: 1,
+    description: 'Repair scheduled',
+    scheduled_for: null
+  };
+
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: [updatedRequest]
+  }));
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      description: 'Repair scheduled',
+      scheduled_for: '2026-12-20T10:00:00Z'
+    }
+  };
+
+  const res = mockResponse();
+
+  await updateMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /SET description = \$1/);
+  assert.doesNotMatch(sql, /scheduled_for/);
+  assert.match(sql, /WHERE request_id = \$2/);
+  assert.match(sql, /outdoor_gyms\.municipal_id = \$3/);
+
+  assert.deepEqual(params, [
+   'Repair scheduled',
+   12,
+   1
+ ]);
+ });
+
+test('Maintenance request update ignores protected fields', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: [
+      {
+        request_id: 12,
+        description: 'Updated description'
+      }
+    ]
+  }));
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      description: 'Updated description',
+      gym_id: 99,
+      equipment_type_id: 99,
+      reported_by: 99,
+      handled_by: 99,
+      status: 'resolved',
+      resolved_at: '2026-12-20T10:00:00Z'
+    }
+  };
+
+  const res = mockResponse();
+
+  await updateMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /SET description = \$1\s+WHERE/);
+
+  assert.deepEqual(params, [
+    'Updated description',
+    12,
+    1
+  ]);
+});
+
+test('Municipal admin without municipality cannot update maintenance requests', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: null
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      description: 'Updated description'
+    }
+  };
+
+  const res = mockResponse();
+
+  await updateMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Maintenance request update rejects requests with no valid fields', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      gym_id: 99,
+      equipment_type_id: 99,
+      reported_by: 99,
+      handled_by: 99,
+      status: 'resolved',
+      resolved_at: '2026-12-20T10:00:00Z'
+    }
+  };
+
+  const res = mockResponse();
+
+  await updateMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Municipal admin without municipality cannot resolve maintenance requests', async (t) => {
+  const connect = t.mock.method(pool, 'connect', async () => {
+    throw new Error('Database connection should not be opened');
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: null
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await resolveMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(connect.mock.callCount(), 0);
+});
+
+test('Municipal admin cannot resolve maintenance requests outside their municipality', async (t) => {
+  const client = {
+    query: t.mock.fn(async () => ({ rows: [] })),
+    release: t.mock.fn()
+  };
+
+  const connect = t.mock.method(pool, 'connect', async () => client);
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await resolveMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(connect.mock.callCount(), 1);
+  assert.equal(client.query.mock.callCount(), 4);
+
+  const calls = client.query.mock.calls;
+
+  assert.equal(calls[0].arguments[0], 'BEGIN');
+
+  const [updateSql, updateParams] = calls[1].arguments;
+
+  assert.match(updateSql, /UPDATE maintenance_requests/);
+  assert.match(updateSql, /outdoor_gyms.municipal_id = \$2/);
+  assert.deepEqual(updateParams, [12, 1, 10]);
+
+  assert.equal(calls[2].arguments[0], 'ROLLBACK');
+
+  const [selectSql, selectParams] = calls[3].arguments;
+
+  assert.match(selectSql, /SELECT 1 FROM maintenance_requests/);
+  assert.match(selectSql, /outdoor_gyms.municipal_id = \$2/);
+  assert.deepEqual(selectParams, [12, 1]);
+
+  assert.equal(client.release.mock.callCount(), 1);
+});
+
+test('Municipal admin cannot resolve an already resolved maintenance request', async (t) => {
+  const client = {
+    query: t.mock.fn(async (sql) => {
+      if (sql.includes('SELECT 1 FROM maintenance_requests')) {
+        return { rows: [{ '?column?': 1 }] };
+      }
+
+      return { rows: [] };
+    }),
+    release: t.mock.fn()
+  };
+
+  const connect = t.mock.method(pool, 'connect', async () => client);
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await resolveMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 409);
+  assert.equal(connect.mock.callCount(), 1);
+  assert.equal(client.query.mock.callCount(), 4);
+
+  const calls = client.query.mock.calls;
+
+  assert.equal(calls[0].arguments[0], 'BEGIN');
+
+  const [updateSql, updateParams] = calls[1].arguments;
+
+  assert.match(updateSql, /status <> 'resolved'/);
+  assert.deepEqual(updateParams, [12, 1, 10]);
+
+  assert.equal(calls[2].arguments[0], 'ROLLBACK');
+
+  const [selectSql, selectParams] = calls[3].arguments;
+
+  assert.match(selectSql, /status = 'resolved'/);
+  assert.match(selectSql, /outdoor_gyms.municipal_id = \$2/);
+  assert.deepEqual(selectParams, [12, 1]);
+
+  assert.equal(client.release.mock.callCount(), 1);
+});
+
+test('Municipal admin can resolve maintenance requests in their municipality', async (t) => {
+  const resolvedRequest = {
+    request_id: 12,
+    gym_id: 1,
+    equipment_type_id: 2,
+    status: 'resolved',
+    handled_by: 10
+  };
+
+  const updatedEquipment = {
+    gym_id: 1,
+    equipment_type_id: 2,
+    condition: 'good'
+  };
+
+  const client = {
+    query: t.mock.fn(async (sql) => {
+      if (sql.includes('UPDATE maintenance_requests')) {
+        return { rows: [resolvedRequest] };
+      }
+
+      if (sql.includes('UPDATE equipment_inventory')) {
+        return { rows: [updatedEquipment] };
+      }
+
+      return { rows: [] };
+    }),
+    release: t.mock.fn()
+  };
+
+  const connect = t.mock.method(pool, 'connect', async () => client);
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await resolveMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(connect.mock.callCount(), 1);
+  assert.equal(client.query.mock.callCount(), 4);
+
+  const calls = client.query.mock.calls;
+
+  assert.equal(calls[0].arguments[0], 'BEGIN');
+
+  const [requestSql, requestParams] = calls[1].arguments;
+
+  assert.match(requestSql, /UPDATE maintenance_requests/);
+  assert.match(requestSql, /status = 'resolved'/);
+  assert.match(requestSql, /resolved_at = now\(\)/);
+  assert.match(requestSql, /handled_by = \$3/);
+  assert.match(requestSql, /outdoor_gyms.municipal_id = \$2/);
+  assert.deepEqual(requestParams, [12, 1, 10]);
+
+  const [inventorySql, inventoryParams] = calls[2].arguments;
+
+  assert.match(inventorySql, /UPDATE equipment_inventory/);
+  assert.match(inventorySql, /condition = 'good'/);
+  assert.match(inventorySql, /outdoor_gyms.municipal_id = \$3/);
+  assert.deepEqual(inventoryParams, [1, 2, 1]);
+
+  assert.equal(calls[3].arguments[0], 'COMMIT');
+  assert.equal(client.release.mock.callCount(), 1);
+});
+
+test('Maintenance resolution uses authenticated handler and ignores spoofed fields', async (t) => {
+  const client = {
+    query: t.mock.fn(async (sql) => {
+      if (sql.includes('UPDATE maintenance_requests')) {
+        return {
+          rows: [{
+            request_id: 12,
+            gym_id: 1,
+            equipment_type_id: 2,
+            handled_by: 10,
+            status: 'resolved'
+          }]
+        };
+      }
+
+      if (sql.includes('UPDATE equipment_inventory')) {
+        return {
+          rows: [{
+            gym_id: 1,
+            equipment_type_id: 2,
+            condition: 'good'
+          }]
+        };
+      }
+
+      return { rows: [] };
+    }),
+    release: t.mock.fn()
+  };
+
+  t.mock.method(pool, 'connect', async () => client);
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      handled_by: 99,
+      municipal_id: 99,
+      status: 'open',
+      resolved_at: '2020-01-01T00:00:00Z',
+      gym_id: 99,
+      equipment_type_id: 99
+    }
+  };
+
+  const res = mockResponse();
+
+  await resolveMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(client.query.mock.callCount(), 4);
+
+  const calls = client.query.mock.calls;
+
+  const [requestSql, requestParams] = calls[1].arguments;
+
+  assert.match(requestSql, /handled_by = \$3/);
+  assert.match(requestSql, /status = 'resolved'/);
+  assert.match(requestSql, /resolved_at = now\(\)/);
+  assert.deepEqual(requestParams, [12, 1, 10]);
+
+  const [inventorySql, inventoryParams] = calls[2].arguments;
+
+  assert.match(inventorySql, /UPDATE equipment_inventory/);
+  assert.deepEqual(inventoryParams, [1, 2, 1]);
+
+  assert.equal(calls[3].arguments[0], 'COMMIT');
+  assert.equal(client.release.mock.callCount(), 1);
+});
+
+test('Maintenance resolution rolls back when equipment inventory is not found', async (t) => {
+  const client = {
+    query: t.mock.fn(async (sql) => {
+      if (sql.includes('UPDATE maintenance_requests')) {
+        return {
+          rows: [{
+            request_id: 12,
+            gym_id: 1,
+            equipment_type_id: 2,
+            status: 'resolved',
+            handled_by: 10
+          }]
+        };
+      }
+
+      return { rows: [] };
+    }),
+    release: t.mock.fn()
+  };
+
+  const connect = t.mock.method(pool, 'connect', async () => client);
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await resolveMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(connect.mock.callCount(), 1);
+  assert.equal(client.query.mock.callCount(), 4);
+
+  const calls = client.query.mock.calls;
+
+  assert.equal(calls[0].arguments[0], 'BEGIN');
+
+  assert.match(
+    calls[1].arguments[0],
+    /UPDATE maintenance_requests/
+  );
+
+  const [inventorySql, inventoryParams] = calls[2].arguments;
+
+  assert.match(inventorySql, /UPDATE equipment_inventory/);
+  assert.match(inventorySql, /outdoor_gyms.municipal_id = \$3/);
+  assert.deepEqual(inventoryParams, [1, 2, 1]);
+
+  assert.equal(calls[3].arguments[0], 'ROLLBACK');
+
+  assert.equal(
+    calls.some(call => call.arguments[0] === 'COMMIT'),
+    false
+  );
+
+  assert.equal(client.release.mock.callCount(), 1);
+});
+
+test('Maintenance resolution rolls back when a database error occurs', async (t) => {
+  const client = {
+    query: t.mock.fn(async (sql) => {
+      if (sql.includes('UPDATE maintenance_requests')) {
+        return {
+          rows: [{
+            request_id: 12,
+            gym_id: 1,
+            equipment_type_id: 2,
+            status: 'resolved',
+            handled_by: 10
+          }]
+        };
+      }
+
+      if (sql.includes('UPDATE equipment_inventory')) {
+        throw new Error('Simulated database error');
+      }
+
+      return { rows: [] };
+    }),
+    release: t.mock.fn()
+  };
+
+  const connect = t.mock.method(pool, 'connect', async () => client);
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await resolveMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(connect.mock.callCount(), 1);
+  assert.equal(client.query.mock.callCount(), 4);
+
+  const calls = client.query.mock.calls;
+
+  assert.equal(calls[0].arguments[0], 'BEGIN');
+
+  assert.match(
+    calls[1].arguments[0],
+    /UPDATE maintenance_requests/
+  );
+
+  assert.match(
+    calls[2].arguments[0],
+    /UPDATE equipment_inventory/
+  );
+
+  assert.equal(calls[3].arguments[0], 'ROLLBACK');
+
+  assert.equal(
+    calls.some(call => call.arguments[0] === 'COMMIT'),
+    false
+  );
+
+  assert.equal(client.release.mock.callCount(), 1);
+});
+
+test('Maintenance resolution handles database connection failure', async (t) => {
+  const connect = t.mock.method(pool, 'connect', async () => {
+    throw new Error('Simulated connection failure');
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await resolveMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(connect.mock.callCount(), 1);
+});
+
+test('Municipal admin without a municipality cannot delete maintenance requests', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: null
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await deleteMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Municipal admin cannot delete maintenance requests outside their municipality', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    return { rowCount: 0 };
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await deleteMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /DELETE FROM maintenance_requests/);
+  assert.match(sql, /WHERE request_id = \$1/);
+  assert.match(sql, /AND EXISTS/);
+  assert.match(sql, /outdoor_gyms.gym_id = maintenance_requests.gym_id/);
+  assert.match(sql, /outdoor_gyms.municipal_id = \$2/);
+  assert.deepEqual(params, [12, 1]);
+});
+
+test('Municipal admin can delete maintenance requests in their municipality', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    return { rowCount: 1 };
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+  res.end = t.mock.fn(() => res);
+
+  await deleteMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 204);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /DELETE FROM maintenance_requests/);
+  assert.match(sql, /WHERE request_id = \$1/);
+  assert.match(sql, /AND EXISTS/);
+  assert.match(sql, /outdoor_gyms.gym_id = maintenance_requests.gym_id/);
+  assert.match(sql, /outdoor_gyms.municipal_id = \$2/);
+  assert.deepEqual(params, [12, 1]);
+
+  assert.equal(res.end.mock.callCount(), 1);
+});
+
+test('Municipal admin without a municipality cannot access the repair queue', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: null
+    },
+    params: {
+      id: '1'
+    }
+  };
+
+  const res = mockResponse();
+
+  await getRepairQueue(req, res);
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Municipal admin cannot access another municipality repair queue', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: '2'
+    }
+  };
+
+  const res = mockResponse();
+
+  await getRepairQueue(req, res);
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Municipal admin can access their own municipality repair queue', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    return {
+      rows: [{
+        request_id: 12,
+        gym: 'Central Park Outdoor Gym',
+        equipment: 'Pull-up Bar',
+        condition: 'poor',
+        status: 'open',
+        description: 'Broken equipment',
+        reported_by: 'visitor1',
+        days_open: 3
+      }]
+    };
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: '1'
+    }
+  };
+
+  const res = mockResponse();
+
+  await getRepairQueue(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /FROM maintenance_requests mr/);
+  assert.match(sql, /g.municipal_id = \$1/);
+  assert.match(sql, /mr.status <> 'resolved'/);
+  assert.match(sql, /ORDER BY mr.created_at/);
+  assert.deepEqual(params, ['1']);
+});
+
+test('Developer can access any municipality repair queue', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    return {
+      rows: [{
+        request_id: 15,
+        gym: 'Outdoor Fitness Park',
+        equipment: 'Pull-up Bar',
+        condition: 'poor',
+        status: 'open',
+        description: 'Equipment needs repair',
+        reported_by: 'visitor2',
+        days_open: 5
+      }]
+    };
+  });
+
+  const req = {
+    user: {
+      user_id: 20,
+      role: 'developer',
+      municipal_id: null
+    },
+    params: {
+      id: '2'
+    }
+  };
+
+  const res = mockResponse();
+
+  await getRepairQueue(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /FROM maintenance_requests mr/);
+  assert.match(sql, /g.municipal_id = \$1/);
+  assert.match(sql, /mr.status <> 'resolved'/);
+  assert.match(sql, /ORDER BY mr.created_at/);
+  assert.deepEqual(params, ['2']);
+});
+
+test('Municipal admin without municipality cannot schedule maintenance requests', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: null
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      scheduled_for: new Date(Date.now() + 86400000).toISOString()
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Maintenance scheduling rejects a missing request body', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Maintenance scheduling rejects a missing scheduled date', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {}
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Maintenance scheduling rejects an invalid scheduled date', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      scheduled_for: 'not-a-valid-date'
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Maintenance scheduling rejects dates without timezone information', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const futureDate = new Date(Date.now() + 86400000)
+    .toISOString()
+    .slice(0, 19);
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      scheduled_for: futureDate
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(query.mock.callCount(), 0);
+});
+test('Maintenance scheduling rejects impossible calendar dates', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const futureYear = new Date().getUTCFullYear() + 1;
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      scheduled_for: `${futureYear}-02-30T10:00:00Z`
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Maintenance scheduling rejects dates in the past', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const pastDate = new Date(Date.now() - 86400000)
+    .toISOString();
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      scheduled_for: pastDate
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Municipal admin cannot schedule maintenance requests outside their municipality', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const futureDate = new Date(Date.now() + 86400000)
+    .toISOString();
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      scheduled_for: futureDate
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /UPDATE maintenance_requests/);
+  assert.match(sql, /WHERE request_id = \$2/);
+  assert.match(sql, /AND EXISTS/);
+  assert.match(sql, /outdoor_gyms\.gym_id = maintenance_requests\.gym_id/);
+  assert.match(sql, /outdoor_gyms\.municipal_id = \$3/);
+
+  assert.deepEqual(params, [
+    futureDate,
+    12,
+    1
+  ]);
+});
+
+test('Municipal admin cannot schedule an already resolved maintenance request', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const futureDate = new Date(Date.now() + 86400000)
+    .toISOString();
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      scheduled_for: futureDate
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /status IN \('open', 'scheduled'\)/);
+  assert.match(sql, /outdoor_gyms\.municipal_id = \$3/);
+
+  assert.deepEqual(params, [
+    futureDate,
+    12,
+    1
+  ]);
+});
+
+test('Municipal admin can schedule maintenance requests in their municipality', async (t) => {
+  const futureDate = new Date(Date.now() + 86400000)
+    .toISOString();
+
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: [{
+      request_id: 12,
+      gym_id: 5,
+      equipment_type_id: 2,
+      status: 'scheduled',
+      scheduled_for: futureDate
+    }]
+  }));
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      scheduled_for: futureDate
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /UPDATE maintenance_requests/);
+  assert.match(sql, /SET status = 'scheduled', scheduled_for = \$1/);
+  assert.match(sql, /WHERE request_id = \$2/);
+  assert.match(sql, /status IN \('open', 'scheduled'\)/);
+  assert.match(sql, /outdoor_gyms\.municipal_id = \$3/);
+  assert.match(sql, /RETURNING \*/);
+
+  assert.deepEqual(params, [
+    futureDate,
+    12,
+    1
+  ]);
+});
+
+test('Maintenance scheduling ignores spoofed protected fields', async (t) => {
+  const futureDate = new Date(Date.now() + 86400000)
+    .toISOString();
+
+  const query = t.mock.method(pool, 'query', async () => ({
+    rows: [{
+      request_id: 12,
+      status: 'scheduled',
+      scheduled_for: futureDate
+    }]
+  }));
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      scheduled_for: futureDate,
+      status: 'resolved',
+      handled_by: 999,
+      reported_by: 999,
+      municipal_id: 2,
+      gym_id: 999,
+      equipment_type_id: 999,
+      resolved_at: futureDate,
+      request_id: 999
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  const [sql, params] = query.mock.calls[0].arguments;
+
+  assert.match(sql, /SET status = 'scheduled', scheduled_for = \$1/);
+
+  const setClause = sql.split('SET')[1].split('WHERE')[0];
+
+  assert.doesNotMatch(setClause,
+    /handled_by|reported_by|municipal_id|gym_id|equipment_type_id|resolved_at|request_id/
+  );
+
+  assert.deepEqual(params, [
+    futureDate,
+    12,
+    1
+  ]);
+});
+
+test('Maintenance scheduling handles database errors', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database connection failed');
+  });
+
+  const futureDate = new Date(Date.now() + 86400000)
+    .toISOString();
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      scheduled_for: futureDate
+    }
+  };
+
+  const res = mockResponse();
+
+  await scheduleMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(query.mock.callCount(), 1);
+
+  assert.deepEqual(res.body, {
+    error: 'Unable to schedule maintenance request'
+});
+});
+
+test('Maintenance scheduling rejects invalid clock times', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const futureYear = new Date().getUTCFullYear() + 1;
+
+  const invalidTimes = [
+    '24:00:00',
+    '12:60:00',
+    '12:30:60'
+  ];
+
+  for (const time of invalidTimes) {
+    const req = {
+      user: {
+        user_id: 10,
+        role: 'municipal_admin',
+        municipal_id: 1
+      },
+      params: {
+        id: 12
+      },
+      body: {
+        scheduled_for: `${futureYear}-06-15T${time}Z`
+      }
+    };
+
+    const res = mockResponse();
+
+    await scheduleMaintenanceRequest(req, res);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Maintenance resolution discards database client when rollback fails', async (t) => {
+  const rollbackError = new Error('Rollback failed');
+
+  const client = {
+    query: t.mock.fn(async (sql) => {
+      if (sql === 'BEGIN') {
+        return {};
+      }
+
+      if (sql === 'ROLLBACK') {
+        throw rollbackError;
+      }
+
+      throw new Error('Database update failed');
+    }),
+
+    release: t.mock.fn()
+  };
+
+  t.mock.method(pool, 'connect', async () => client);
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {}
+  };
+
+  const res = mockResponse();
+
+  await resolveMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 500);
+
+  assert.equal(client.query.mock.callCount(), 3);
+
+  assert.equal(
+    client.query.mock.calls[2].arguments[0],
+    'ROLLBACK'
+  );
+
+  assert.equal(client.release.mock.callCount(), 1);
+
+  assert.equal(
+    client.release.mock.calls[0].arguments[0],
+    rollbackError
+  );
+});
+
+test('Maintenance retrieval does not expose internal database errors', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error(
+      'relation maintenance_requests does not exist'
+    );
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'developer',
+      municipal_id: null
+    }
+  };
+
+  const res = mockResponse();
+
+  await getMaintenanceRequests(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(query.mock.callCount(), 1);
+
+  assert.deepEqual(res.body, {
+    error: 'Internal server error'
+  });
+});
+
+
+test('Maintenance creation does not expose internal database errors', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error(
+      'Database connection failed for maintenance_requests'
+    );
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'visitor',
+      municipal_id: null
+    },
+    body: {
+      gym_id: 5,
+      equipment_type_id: 2,
+      description: 'Broken equipment'
+    }
+  };
+
+  const res = mockResponse();
+
+  await createMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(query.mock.callCount(), 1);
+
+  assert.deepEqual(res.body, {
+    error: 'Internal server error'
+  });
+});
+
+test('Maintenance creation returns a safe response for invalid input', async (t) => {
+  const databaseError = new Error(
+    'null value in column gym_id violates not-null constraint'
+  );
+
+  databaseError.code = '23502';
+
+  const query = t.mock.method(pool, 'query', async () => {
+    throw databaseError;
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'visitor',
+      municipal_id: null
+    },
+    body: {
+        gym_id: 5,
+        equipment_type_id: 2,
+        description: 'Broken equipment'
+        }
+    };
+
+  const res = mockResponse();
+
+  await createMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(query.mock.callCount(), 1);
+
+  assert.deepEqual(res.body, {
+    error: 'Invalid maintenance request data'
+  });
+});
+
+
+test('Maintenance update does not expose internal database errors', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error(
+      'Database update failed for maintenance_requests'
+    );
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      description: 'Equipment requires replacement'
+    }
+  };
+
+  const res = mockResponse();
+
+  await updateMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(query.mock.callCount(), 1);
+
+  assert.deepEqual(res.body, {
+    error: 'Internal server error'
+  });
+});
+
+
+test('Maintenance update returns a safe response for invalid input', async (t) => {
+  const databaseError = new Error(
+    'invalid input syntax for type integer'
+  );
+
+  databaseError.code = '22P02';
+
+  const query = t.mock.method(pool, 'query', async () => {
+    throw databaseError;
+  });
+
+  const req = {
+    user: {
+      user_id: 10,
+      role: 'municipal_admin',
+      municipal_id: 1
+    },
+    params: {
+      id: 12
+    },
+    body: {
+      description: 'Equipment requires repair'
+    }
+  };
+
+  const res = mockResponse();
+
+  await updateMaintenanceRequest(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(query.mock.callCount(), 1);
+
+  assert.deepEqual(res.body, {
+    error: 'Invalid maintenance update data'
+  });
+});
+
+test('Maintenance creation rejects malformed request bodies', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be queried');
+  });
+
+  const invalidBodies = [
+    undefined,
+    null,
+    'invalid body',
+    123,
+    true,
+    []
+  ];
+
+  for (const body of invalidBodies) {
+    const req = {
+      user: {
+        user_id: 10,
+        role: 'visitor',
+        municipal_id: null
+      },
+      body
+    };
+
+    const res = mockResponse();
+
+    await createMaintenanceRequest(req, res);
+
+    assert.equal(res.statusCode, 400);
+
+    assert.deepEqual(res.body, {
+      error: 'Invalid request body'
+    });
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Maintenance update rejects malformed request bodies', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      throw new Error('Database should not be queried');
+    });
+
+    for (const body of [undefined, null, 'invalid', 123, true, []]) {
+      const req = {
+        user: {
+          user_id: 10,
+          role: 'municipal_admin',
+          municipal_id: 1
+        },
+        params: { id: 12 },
+        body
+      };
+
+      const res = mockResponse();
+
+      await updateMaintenanceRequest(req, res);
+
+      assert.equal(res.statusCode, 400);
+      assert.deepEqual(res.body, {
+        error: 'Invalid request body'
+      });
+    }
+
+    assert.equal(query.mock.callCount(), 0);
+  });
+
+
+  test('Maintenance creation rejects invalid required IDs', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      throw new Error('Database should not be queried');
+    });
+
+    const invalidIds = [
+      undefined,
+      null,
+      0,
+      -1,
+      1.5,
+      'invalid',
+      true,
+      [],
+      2147483648
+    ];
+
+    for (const id of invalidIds) {
+      for (const body of [
+        { gym_id: id, equipment_type_id: 2 },
+        { gym_id: 5, equipment_type_id: id }
+      ]) {
+        const req = {
+          user: {
+            user_id: 10,
+            role: 'visitor',
+            municipal_id: null
+          },
+          body
+        };
+
+        const res = mockResponse();
+
+        await createMaintenanceRequest(req, res);
+
+        assert.equal(res.statusCode, 400);
+        assert.deepEqual(res.body, {
+          error: 'Valid gym_id and equipment_type_id are required'
+        });
+      }
+    }
+
+    assert.equal(query.mock.callCount(), 0);
+  });
+
+
+  test('Maintenance creation rejects invalid descriptions', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      throw new Error('Database should not be queried');
+    });
+
+    for (const description of [123, true, [], {}]) {
+      const req = {
+        user: {
+          user_id: 10,
+          role: 'visitor',
+          municipal_id: null
+        },
+        body: {
+          gym_id: 5,
+          equipment_type_id: 2,
+          description
+        }
+      };
+
+      const res = mockResponse();
+
+      await createMaintenanceRequest(req, res);
+
+      assert.equal(res.statusCode, 400);
+      assert.deepEqual(res.body, {
+        error: 'Description must be a string or null'
+      });
+    }
+
+    assert.equal(query.mock.callCount(), 0);
+  });
+
+
+  test('Maintenance update rejects invalid descriptions', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      throw new Error('Database should not be queried');
+    });
+
+    for (const description of [123, true, [], {}]) {
+      const req = {
+        user: {
+          user_id: 10,
+          role: 'municipal_admin',
+          municipal_id: 1
+        },
+        params: { id: 12 },
+        body: { description }
+      };
+
+      const res = mockResponse();
+
+      await updateMaintenanceRequest(req, res);
+
+      assert.equal(res.statusCode, 400);
+      assert.deepEqual(res.body, {
+        error: 'Description must be a string or null'
+      });
+    }
+
+    assert.equal(query.mock.callCount(), 0);
+  });
+
+
+  test('Maintenance controllers reject invalid request IDs', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      throw new Error('Database should not be queried');
+    });
+
+    const connect = t.mock.method(pool, 'connect', async () => {
+      throw new Error('Database should not be connected');
+    });
+
+    const controllers = [
+      getMaintenanceRequestById,
+      updateMaintenanceRequest,
+      scheduleMaintenanceRequest,
+      resolveMaintenanceRequest,
+      deleteMaintenanceRequest
+    ];
+
+    const invalidIds = [
+      undefined,
+      null,
+      'invalid',
+      '0',
+      '-1',
+      '1.5',
+      '2147483648'
+    ];
+
+    for (const controller of controllers) {
+      for (const id of invalidIds) {
+        const req = {
+          user: {
+            user_id: 10,
+            role: 'municipal_admin',
+            municipal_id: 1
+          },
+          params: { id },
+          body: {
+            description: 'Repair needed',
+            scheduled_for: new Date(
+              Date.now() + 86400000
+            ).toISOString()
+          }
+        };
+
+        const res = mockResponse();
+
+        await controller(req, res);
+
+        assert.equal(res.statusCode, 400);
+        assert.deepEqual(res.body, {
+          error: 'Invalid maintenance request ID'
+        });
+      }
+    }
+
+    assert.equal(query.mock.callCount(), 0);
+    assert.equal(connect.mock.callCount(), 0);
+  });
+
+
+  test('Repair queue rejects invalid municipality IDs', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      throw new Error('Database should not be queried');
+    });
+
+    for (const id of ['invalid', '0', '-1', '1.5', '2147483648']) {
+      const req = {
+        user: {
+          user_id: 10,
+          role: 'developer',
+          municipal_id: null
+        },
+        params: { id }
+      };
+
+      const res = mockResponse();
+
+      await getRepairQueue(req, res);
+
+      assert.equal(res.statusCode, 400);
+      assert.deepEqual(res.body, {
+        error: 'Invalid municipality ID'
+      });
+    }
+
+    assert.equal(query.mock.callCount(), 0);
+  });
