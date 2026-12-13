@@ -36,12 +36,40 @@ export const getInventoryItem = async (req, res) => {
 
 export const createInventoryItem = async (req, res) => {
   try {
+    if (req.user.municipal_id == null) {
+      return res.status(403).json({
+          error: 'No municipality assigned'
+      })
+    }
+
+    if (!req.body.gym_id) {
+      return res.status(400).json({
+        error: 'gym_id is required'
+        })
+    }
     // Here the ids come from the body, since they are the new row's key
     const keys = ['gym_id', 'equipment_type_id', ...fields].filter(f => f in req.body)
     const { rows } = await pool.query(
-      `INSERT INTO equipment_inventory (${keys.join(', ')})
-       VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})
-       RETURNING *`, keys.map(k => req.body[k]))
+    `INSERT INTO equipment_inventory (${keys.join(', ')})
+     SELECT ${keys.map((_, i) => `$${i + 1}`).join(', ')}
+     WHERE EXISTS (
+         SELECT 1 FROM outdoor_gyms
+         WHERE gym_id = $${keys.length + 1}
+         AND municipal_id = $${keys.length + 2}
+     )
+     RETURNING *`,
+    [
+        ...keys.map(k => req.body[k]),
+        req.body.gym_id,
+        req.user.municipal_id
+    ]
+)
+
+if (!rows.length) {
+    return res.status(404).json({
+        error: 'Gym not found in your municipality'
+    })
+}
     res.status(201).json(rows[0])
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ error: 'This gym already lists that equipment type; update it instead' })

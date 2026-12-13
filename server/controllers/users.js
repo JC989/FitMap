@@ -2,7 +2,7 @@ import { pool } from '../config/database.js'
 
 const publicColumns = 'user_id, municipal_id, role, username, email, created_at'
 
-const fields = ['municipal_id', 'role', 'username', 'email']
+const fields = ['username', 'email']
 
 export const getUsers = async (req, res) => {
   try {
@@ -24,7 +24,12 @@ export const getUserById = async (req, res) => {
 }
 
 export const updateUser = async (req, res) => {
-  try {
+    try {
+      if ('role' in req.body || 'municipal_id' in req.body) {
+        return res.status(403).json({
+            error: 'You cannot modify role or municipality'
+        })
+    }
     const keys = fields.filter(f => f in req.body)
     if (!keys.length) return res.status(400).json({ error: 'No valid fields to update' })
     const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(', ')

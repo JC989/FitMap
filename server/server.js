@@ -1,4 +1,8 @@
 import './config/dotenv.js'; // Load environment variables from .env file
+import session from 'express-session';
+import connectPgSimple from 'connect-pg-simple';
+import { pool } from './config/database.js';
+import authRouter from './routes/auth.js';
 import express from 'express';
 import gymsRouter from './routes/gyms.js'; // Import the gyms router
 import municipalEntitiesRouter from './routes/municipalEntities.js';
@@ -13,10 +17,37 @@ import reportsRouter from './routes/reports.js';
 import chatRouter from './routes/chat.js';
 import cors from 'cors';
 
-const app = express(); // Create an instance of the Express application
-app.use(cors()); // Enable Cross-Origin Resource Sharing (CORS) for all routes
-// Serve static files from the 'public' directory
-app.use(express.json())
+const app = express();
+const PgSession = connectPgSimple(session);
+
+if (!process.env.SESSION_SECRET) {
+  throw new Error('SESSION_SECRET is required');
+}
+
+app.use(cors({
+  origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+  credentials: true
+}));
+
+app.use(express.json());
+
+app.use(session({
+  store: new PgSession({
+    pool,
+    createTableIfMissing: true
+  }),
+  name: 'fitmap.sid',
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 24 * 60 * 60 * 1000
+  }
+}));
+app.use('/api/auth', authRouter);
 app.use('/api/gyms', gymsRouter)
 app.use('/api/municipal-entities', municipalEntitiesRouter)
 app.use('/api/users', usersRouter)

@@ -24,8 +24,25 @@ export const getGymById = async (req, res) => {
 }
 
 export const createGym = async (req, res) => {
-  try {
-    const keys = fields.filter(f => f in req.body)
+    try {
+        if (req.user.municipal_id == null) {
+            return res.status(403).json({
+                error: 'No municipality assigned'
+            })
+        }
+
+        if (
+            'municipal_id' in req.body &&
+            String(req.body.municipal_id) !== String(req.user.municipal_id)
+        ) {
+            return res.status(403).json({
+                error: 'You can only create gyms in your own municipality'
+            })
+        }
+
+        req.body.municipal_id = req.user.municipal_id
+
+        const keys = fields.filter(f => f in req.body)
     const { rows } = await pool.query(
       `INSERT INTO outdoor_gyms (${keys.join(', ')})
        VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})
@@ -37,29 +54,83 @@ export const createGym = async (req, res) => {
 }
 
 export const updateGym = async (req, res) => {
-  try {
-    const keys = fields.filter(f => f in req.body)
-    if (!keys.length) return res.status(400).json({ error: 'No valid fields to update' })
-    const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(', ')
-    const { rows } = await pool.query(
-      `UPDATE outdoor_gyms SET ${sets} WHERE gym_id = $${keys.length + 1} RETURNING *`,
-      [...keys.map(k => req.body[k]), req.params.id])
-    if (!rows.length) return res.status(404).json({ error: 'Gym not found' })
-    res.status(200).json(rows[0])
-  } catch (error) {
-    res.status(400).json({ error: error.message })
-  }
+    try {
+        if (req.user.municipal_id == null) {
+            return res.status(403).json({
+                error: 'No municipality assigned'
+            })
+        }
+
+        if ('municipal_id' in req.body) {
+            return res.status(403).json({
+                error: 'You cannot change the municipality of a gym'
+            })
+        }
+
+        const keys = fields.filter(f => f in req.body)
+
+        if (!keys.length) {
+            return res.status(400).json({
+                error: 'No valid fields to update'
+            })
+        }
+
+        const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(', ')
+
+        const { rows } = await pool.query(
+            `UPDATE outdoor_gyms SET ${sets}
+             WHERE gym_id = $${keys.length + 1}
+             AND municipal_id = $${keys.length + 2}
+             RETURNING *`,
+            [...keys.map(k => req.body[k]),
+             req.params.id,
+             req.user.municipal_id]
+        )
+
+        if (!rows.length) {
+            return res.status(404).json({
+                error: 'Gym not found in your municipality'
+            })
+        }
+
+        res.status(200).json(rows[0])
+    } catch (error) {
+        res.status(400).json({ error: error.message })
+    }
 }
 
 export const deleteGym = async (req, res) => {
-  try {
-    const { rowCount } = await pool.query('DELETE FROM outdoor_gyms WHERE gym_id = $1', [req.params.id])
-    if (!rowCount) return res.status(404).json({ error: 'Gym not found' })
-    res.status(204).end()
-  } catch (error) {
-    if (error.code === '23503') return res.status(409).json({ error: 'Gym has reviews, equipment or bookings; delete those first' })
-    res.status(500).json({ error: error.message })
-  }
+    try {
+        if (req.user.municipal_id == null) {
+            return res.status(403).json({
+                error: 'No municipality assigned'
+            })
+        }
+
+        const { rowCount } = await pool.query(
+            `DELETE FROM outdoor_gyms
+             WHERE gym_id = $1 AND municipal_id = $2`,
+            [req.params.id, req.user.municipal_id]
+        )
+
+        if (!rowCount) {
+            return res.status(404).json({
+                error: 'Gym not found in your municipality'
+            })
+        }
+
+        res.status(204).end()
+    } catch (error) {
+        if (error.code === '23503') {
+            return res.status(409).json({
+                error: 'Gym has reviews, equipment or bookings; delete those first'
+            })
+        }
+
+        res.status(500).json({
+            error: 'Failed to delete gym'
+        })
+    }
 }
 
 // Every gym for the map pins, featured gyms first, then highest rated
