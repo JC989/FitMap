@@ -13,6 +13,7 @@ import {
 
 import GymMap from '../components/GymMap'
 import GymCard from '../components/GymCard'
+import Chatbot from '../components/Chatbot'
 
 import { gymService } from '../services/gymService'
 import { equipmentService } from '../services/equipmentService'
@@ -31,7 +32,9 @@ function Explore() {
   const [nearbyGyms, setNearbyGyms] = useState(null)
 
   const [selectedGym, setSelectedGym] = useState(null)
-  const [userLocation, setUserLocation] = useState(null)
+const [userLocation, setUserLocation] = useState(null)
+
+const [highlightedGymIds, setHighlightedGymIds] = useState([])
 
   const [loading, setLoading] = useState(true)
   const [filtering, setFiltering] = useState(false)
@@ -238,6 +241,7 @@ function Explore() {
     setSelectedGym(null)
     setFilterError('')
     setLocationError('')
+    setHighlightedGymIds([])
   }
 
   function findNearbyGyms() {
@@ -508,14 +512,21 @@ function Explore() {
 
         <div className="explore-map-panel">
           <GymMap
-            gyms={filteredGyms}
-            selectedGym={activeGym}
-            onSelectGym={setSelectedGym}
-            userLocation={userLocation}
-          />
+  gyms={filteredGyms}
+  selectedGym={activeGym}
+  onSelectGym={setSelectedGym}
+  userLocation={userLocation}
+  highlightedGymIds={highlightedGymIds}
+/>
         </div>
 
       </section>
+
+      <Chatbot
+        userLocation={userLocation}
+        onRecommendGyms={setHighlightedGymIds}
+      />
+
     </main>
   )
 }
