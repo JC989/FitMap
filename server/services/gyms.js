@@ -56,13 +56,36 @@ export const findGymsByEquipment = async (equipment, accessibleOnly = false) => 
   return rows
 }
 
-export const searchGyms = async (city, name) => {
+// Gyms store the postal city, so Manhattan is 'New York' and the other boroughs are their own city
+const NYC_CITIES = ['New York', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island']
+
+const CITY_ALIASES = {
+  'new york': NYC_CITIES,
+  'new york city': NYC_CITIES,
+  'nyc': NYC_CITIES,
+  'ny': NYC_CITIES,
+  'manhattan': ['New York'],
+  'the bronx': ['Bronx']
+}
+
+// "New York, NY" -> "new york"
+const normalizeCity = (city) =>
+  city.trim().toLowerCase().replace(/,\s*(ny|new york)$/, '')
+
+// Gyms by city, name and/or two-letter state; omitted filters match everything
+export const searchGyms = async (city, name, state) => {
+  const key = city ? normalizeCity(city) : ''
+  const cities = key
+    ? (Object.hasOwn(CITY_ALIASES, key) ? CITY_ALIASES[key] : [key])
+    : null
+
   const { rows } = await pool.query(
     `SELECT gym_id, name, street_address, city, state, latitude, longitude, wheelchair_accessible
      FROM outdoor_gyms
-     WHERE ($1::text IS NULL OR city ILIKE '%' || $1 || '%')
+     WHERE ($1::text[] IS NULL OR city ILIKE ANY($1))
        AND ($2::text IS NULL OR name ILIKE '%' || $2 || '%')
+       AND ($3::text IS NULL OR state ILIKE $3)
      ORDER BY name`,
-    [city ?? null, name ?? null])
+    [cities?.map(c => `%${c}%`) ?? null, name?.trim() || null, state?.trim() || null])
   return rows
 }
