@@ -4,10 +4,27 @@ import { findInventoryByGym } from './equipmentInventory.js'
 import { findReviewsByGym } from './reviews.js'
 import { findEquipmentTypes } from './equipmentTypes.js'
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
+let ai
+
+const getAI = () => {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('Gemini API key is not configured')
+  }
+
+  if (!ai) {
+    ai = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY
+    })
+  }
+
+  return ai
+}
+
 
 const MODEL = 'gemini-3.8-flash'
 const MAX_TOOL_ROUNDS = 5
+const MAX_TOOL_CALLS = 15
+const MAX_TOOL_CALLS_PER_ROUND = 5
 
 const systemInstruction = `You are the FitMap assistant. FitMap is a platform where cities list free outdoor gyms
 on an interactive map, with equipment inventory, condition, photos and accessibility info.
@@ -100,11 +117,66 @@ const tools = {
   list_equipment_types: () => findEquipmentTypes()
 }
 
+
 const runTool = async (call, location) => {
-  const tool = tools[call.name]
-  if (!tool) return { error: `Unknown tool: ${call.name}` }
-  return tool(call.args ?? {}, location)
+  if (!Object.hasOwn(tools, call.name)) {
+    return { error: 'Unknown tool' }
+  }
+
+  const args = call.args ?? {}
+
+  if (typeof args !== 'object' ||
+      args === null ||
+      Array.isArray(args)) {
+    return { error: 'Invalid tool arguments' }
+  }
+
+  if (call.name === 'find_gyms_nearby') {
+    const radius = args.radius_km ?? 5
+
+    if (!Number.isFinite(radius) ||
+        radius <= 0 ||
+        radius > 50) {
+      return {
+        error: 'Search radius must be between 0 and 50 km'
+      }
+    }
+  }
+
+  if (call.name === 'get_gym_details') {
+    if (!Number.isInteger(args.gym_id) ||
+        args.gym_id <= 0 ||
+        args.gym_id > 2147483647) {
+      return { error: 'Invalid gym ID' }
+    }
+  }
+
+  if (call.name === 'search_gyms') {
+    for (const field of ['city', 'name']) {
+      if (args[field] !== undefined &&
+          (typeof args[field] !== 'string' ||
+           args[field].length > 150)) {
+        return { error: 'Invalid search argument' }
+      }
+    }
+  }
+
+  if (call.name === 'filter_by_equipment') {
+    if (typeof args.equipment !== 'string' ||
+        !args.equipment.trim() ||
+        args.equipment.length > 150) {
+      return { error: 'Invalid equipment name' }
+    }
+
+    if (args.accessible_only !== undefined &&
+        typeof args.accessible_only !== 'boolean') {
+      return { error: 'Invalid accessibility filter' }
+    }
+  }
+
+  return tools[call.name](args, location)
 }
+
 
 const gymsIn = (result) => {
   if (Array.isArray(result)) return result.filter(row => row.gym_id)
@@ -113,7 +185,7 @@ const gymsIn = (result) => {
 }
 
 export const generateChatReply = async (message, history = [], location) => {
-  const chat = ai.chats.create({
+  const chat = getAI().chats.create({
     model: MODEL,
     history,
     config: {
@@ -123,10 +195,21 @@ export const generateChatReply = async (message, history = [], location) => {
   })
 
   const foundGyms = new Map()
+  let totalToolCalls = 0
   let response = await chat.sendMessage({ message })
 
   for (let round = 0; round < MAX_TOOL_ROUNDS && response.functionCalls?.length; round++) {
     const toolResults = []
+
+    if (
+      response.functionCalls.length > MAX_TOOL_CALLS_PER_ROUND ||
+      totalToolCalls + response.functionCalls.length > MAX_TOOL_CALLS
+    ) {
+      throw new Error('Chat tool execution limit exceeded')
+    }
+
+    totalToolCalls += response.functionCalls.length
+
 
     for (const call of response.functionCalls) {
       const result = await runTool(call, location)

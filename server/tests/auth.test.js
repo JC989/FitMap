@@ -63,6 +63,17 @@ import {
     deleteTrainerBooking
   } from '../controllers/trainerBookings.js';
 
+  import {
+    getCommissionReport,
+    getPromotionRevenueReport,
+    getPlanTierReport,
+    getEquipmentDemandReport,
+    exportGymsCsv
+  } from '../controllers/reports.js';
+
+  import {
+    createChatHandler
+  } from '../controllers/chat.js';
 
 function mockResponse() {
   return {
@@ -3519,4 +3530,610 @@ test('Maintenance update rejects malformed request bodies', async (t) => {
     }
 
     assert.equal(query.mock.callCount(), 0)
+  })
+
+
+  // ======================================================
+  // BATCH 6: REPORT AND CHATBOT SECURITY TESTS
+  // ======================================================
+
+  test('Developer is granted financial report access', () => {
+    const res = mockResponse()
+    let called = false
+
+    requireRole('developer')(
+      { user: { role: 'developer' } },
+      res,
+      () => { called = true }
+    )
+
+    assert.equal(called, true)
+  })
+
+  test('Non-developers are denied financial report access', () => {
+    for (const role of [
+      'visitor', 'municipal_admin', 'trainer', 'business'
+    ]) {
+      const res = mockResponse()
+
+      requireRole('developer')(
+        { user: { role } },
+        res,
+        () => assert.fail('Unauthorized report access')
+      )
+
+      assert.equal(res.statusCode, 403)
+    }
+  })
+
+  test('Municipal admins and developers can access municipal reports', () => {
+    for (const role of ['municipal_admin', 'developer']) {
+      const res = mockResponse()
+      let called = false
+
+      requireRole('municipal_admin', 'developer')(
+        { user: { role } },
+        res,
+        () => { called = true }
+      )
+
+      assert.equal(called, true)
+    }
+  })
+
+  test('Other roles cannot access municipal reports', () => {
+    for (const role of ['visitor', 'trainer', 'business']) {
+      const res = mockResponse()
+
+      requireRole('municipal_admin', 'developer')(
+        { user: { role } },
+        res,
+        () => assert.fail('Unauthorized report access')
+      )
+
+      assert.equal(res.statusCode, 403)
+    }
+  })
+
+  test('Equipment demand is scoped to authenticated municipality', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /WHERE g.municipal_id = \$1/)
+      assert.deepEqual(params, [3])
+
+      return {
+        rows: [{ city: 'New York', total_units: 10 }]
+      }
+    })
+
+    const res = mockResponse()
+
+    await getEquipmentDemandReport({
+      user: {
+        role: 'municipal_admin',
+        municipal_id: 3
+      },
+      query: { municipal_id: 999 }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Developer can retrieve global equipment demand', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.ok(!sql.includes('WHERE g.municipal_id'))
+      assert.deepEqual(params, [])
+
+      return { rows: [] }
+    })
+
+    const res = mockResponse()
+
+    await getEquipmentDemandReport({
+      user: { role: 'developer' }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Municipal reports reject missing or invalid municipality assignments', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Unauthorized report reached database')
+    })
+
+    for (const municipal_id of [
+      null, undefined, 0, -1, 'invalid', 2147483648
+    ]) {
+      for (const controller of [
+        getEquipmentDemandReport, exportGymsCsv
+      ]) {
+        const res = mockResponse()
+
+        await controller({
+          user: {
+            role: 'municipal_admin',
+            municipal_id
+          }
+        }, res)
+
+        assert.equal(res.statusCode, 403)
+      }
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Municipal report controllers deny unrelated roles', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      assert.fail('Unauthorized report reached database')
+    })
+
+    for (const role of ['visitor', 'trainer', 'business']) {
+      for (const controller of [
+        getEquipmentDemandReport, exportGymsCsv
+      ]) {
+        const res = mockResponse()
+
+        await controller({
+          user: { role, municipal_id: 3 }
+        }, res)
+
+        assert.equal(res.statusCode, 403)
+      }
+    }
+
+    assert.equal(query.mock.callCount(), 0)
+  })
+
+  test('Report controllers hide internal database errors', async (t) => {
+    t.mock.method(pool, 'query', async () => {
+      throw new Error('Sensitive database connection details')
+    })
+
+    for (const controller of [
+      getCommissionReport,
+      getPromotionRevenueReport,
+      getPlanTierReport,
+      getEquipmentDemandReport,
+      exportGymsCsv
+    ]) {
+      const res = mockResponse()
+
+      await controller({
+        user: { role: 'developer' }
+      }, res)
+
+      assert.equal(res.statusCode, 500)
+      assert.deepEqual(res.body, {
+        error: 'Internal server error'
+      })
+    }
+  })
+
+  // CSV-specific mock response
+  function mockCsvResponse() {
+    const res = mockResponse()
+
+    res.headers = {}
+
+    res.setHeader = function (name, value) {
+      this.headers[name.toLowerCase()] = value
+      return this
+    }
+
+    res.send = function (data) {
+      this.body = data
+      return this
+    }
+
+    return res
+  }
+
+  test('Municipal CSV exports are scoped to assigned municipality', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.match(sql, /WHERE g.municipal_id = \$1/)
+      assert.deepEqual(params, [3])
+
+      return {
+        rows: [{ gym_id: 5, name: 'Test Gym' }],
+        fields: [{ name: 'gym_id' }, { name: 'name' }]
+      }
+    })
+
+    const res = mockCsvResponse()
+
+    await exportGymsCsv({
+      user: {
+        role: 'municipal_admin',
+        municipal_id: 3
+      },
+      query: { municipal_id: 999 }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.body, 'gym_id,name\r\n5,Test Gym')
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('Developer CSV export preserves global access and safe headers', async (t) => {
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      assert.ok(!sql.includes('WHERE g.municipal_id'))
+      assert.deepEqual(params, [])
+
+      return {
+        rows: [],
+        fields: [{ name: 'gym_id' }]
+      }
+    })
+
+    const res = mockCsvResponse()
+
+    await exportGymsCsv({
+      user: { role: 'developer' }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+
+    assert.equal(
+      res.headers['content-type'],
+      'text/csv; charset=utf-8'
+    )
+
+    assert.equal(
+      res.headers['content-disposition'],
+      'attachment; filename="fitmap-gyms.csv"'
+    )
+
+    assert.equal(
+      res.headers['cache-control'],
+      'no-store'
+    )
+
+    assert.equal(query.mock.callCount(), 1)
+  })
+
+  test('CSV export neutralizes potentially dangerous formulas', async (t) => {
+    const values = [
+      '=1+1',
+      '+1+1',
+      '-1+1',
+      '@SUM(1)',
+      '  =1+1',
+      '\t=1+1',
+      '＝1+1'
+    ]
+
+    t.mock.method(pool, 'query', async () => ({
+      rows: values.map(name => ({ name })),
+      fields: [{ name: 'name' }]
+    }))
+
+    const res = mockCsvResponse()
+
+    await exportGymsCsv({
+      user: { role: 'developer' }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+
+    const lines = res.body.split('\r\n')
+
+    for (let i = 0; i < values.length; i++) {
+      assert.equal(lines[i + 1], "'" + values[i])
+    }
+  })
+
+  test('CSV export preserves normal escaping and numeric values', async (t) => {
+    t.mock.method(pool, 'query', async () => ({
+      rows: [{
+        name: 'Gym, "Central"',
+        quantity: -5,
+        description: 'First line\nSecond line',
+        optional: null
+      }],
+      fields: [
+        { name: 'name' },
+        { name: 'quantity' },
+        { name: 'description' },
+        { name: 'optional' }
+      ]
+    }))
+
+    const res = mockCsvResponse()
+
+    await exportGymsCsv({
+      user: { role: 'developer' }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+
+    assert.equal(
+      res.body,
+      'name,quantity,description,optional\r\n' +
+      '"Gym, ""Central""",-5,"First line\nSecond line",'
+    )
+  })
+
+  // ======================================================
+  // CHATBOT SECURITY TESTS
+  // ======================================================
+
+  test('Chat accepts valid messages without calling a real AI provider', async (t) => {
+    const generate = t.mock.fn(async () => ({
+      reply: 'Test response',
+      gyms: [],
+      history: []
+    }))
+
+    const handler = createChatHandler(generate)
+    const res = mockResponse()
+
+    await handler({
+      body: { message: '  Find outdoor gyms  ' }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.body.reply, 'Test response')
+    assert.equal(generate.mock.callCount(), 1)
+
+    assert.deepEqual(
+      generate.mock.calls[0].arguments,
+      ['Find outdoor gyms', [], undefined]
+    )
+  })
+
+  test('Chat rejects malformed request bodies', async (t) => {
+    const generate = t.mock.fn(async () => {})
+    const handler = createChatHandler(generate)
+
+    for (const body of [
+      undefined, null, [], 'message', 123
+    ]) {
+      const res = mockResponse()
+
+      await handler({ body }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(generate.mock.callCount(), 0)
+  })
+
+  test('Chat rejects empty and oversized messages', async (t) => {
+    const generate = t.mock.fn(async () => {})
+    const handler = createChatHandler(generate)
+
+    for (const message of [
+      undefined,
+      null,
+      123,
+      '',
+      '   ',
+      'x'.repeat(2001)
+    ]) {
+      const res = mockResponse()
+
+      await handler({
+        body: { message }
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(generate.mock.callCount(), 0)
+  })
+
+  test('Chat accepts a message at the configured length limit', async (t) => {
+    const generate = t.mock.fn(async () => ({
+      reply: 'Accepted'
+    }))
+
+    const handler = createChatHandler(generate)
+    const res = mockResponse()
+
+    await handler({
+      body: { message: 'x'.repeat(2000) }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(generate.mock.callCount(), 1)
+  })
+
+  test('Chat rejects malformed conversation history', async (t) => {
+    const generate = t.mock.fn(async () => {})
+    const handler = createChatHandler(generate)
+
+    const histories = [
+      null,
+      {},
+      'history',
+      [null],
+      [{ role: 'system', parts: [{ text: 'test' }] }],
+      [{ role: 'user', parts: [] }],
+      [{ role: 'user', parts: 'test' }],
+      [{ role: 'user', parts: [null] }],
+      [{ role: 'model', parts: [123] }]
+    ]
+
+    for (const history of histories) {
+      const res = mockResponse()
+
+      await handler({
+        body: { message: 'Hello', history }
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(generate.mock.callCount(), 0)
+  })
+
+  test('Chat rejects excessive conversation history entries', async (t) => {
+    const generate = t.mock.fn(async () => {})
+    const handler = createChatHandler(generate)
+
+    const history = Array.from(
+      { length: 31 },
+      () => ({
+        role: 'user',
+        parts: [{ text: 'Hello' }]
+      })
+    )
+
+    const res = mockResponse()
+
+    await handler({
+      body: { message: 'Hello', history }
+    }, res)
+
+    assert.equal(res.statusCode, 400)
+    assert.equal(generate.mock.callCount(), 0)
+  })
+
+  test('Chat rejects oversized conversation history', async (t) => {
+    const generate = t.mock.fn(async () => {})
+    const handler = createChatHandler(generate)
+    const res = mockResponse()
+
+    await handler({
+      body: {
+        message: 'Hello',
+        history: [{
+          role: 'user',
+          parts: [{ text: 'x'.repeat(65537) }]
+        }]
+      }
+    }, res)
+
+    assert.equal(res.statusCode, 400)
+    assert.equal(generate.mock.callCount(), 0)
+  })
+
+  test('Chat preserves Gemini function-call conversation history', async (t) => {
+    const history = [
+      {
+        role: 'user',
+        parts: [{ text: 'Find a gym' }]
+      },
+      {
+        role: 'model',
+        parts: [{
+          functionCall: {
+            name: 'search_gyms',
+            args: { city: 'New York' }
+          }
+        }]
+      },
+      {
+        role: 'user',
+        parts: [{
+          functionResponse: {
+            name: 'search_gyms',
+            response: { result: [] }
+          }
+        }]
+      },
+      {
+        role: 'model',
+        parts: [{ text: 'No gyms found' }]
+      }
+    ]
+
+    const generate = t.mock.fn(async () => ({
+      reply: 'Test response'
+    }))
+
+    const handler = createChatHandler(generate)
+    const res = mockResponse()
+
+    await handler({
+      body: { message: 'Try again', history }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(generate.mock.callCount(), 1)
+
+    assert.deepEqual(
+      generate.mock.calls[0].arguments[1],
+      history
+    )
+  })
+
+  test('Chat rejects invalid location coordinates', async (t) => {
+    const generate = t.mock.fn(async () => {})
+    const handler = createChatHandler(generate)
+
+    const locations = [
+      {},
+      [],
+      'New York',
+      { lat: 91, lng: 0 },
+      { lat: -91, lng: 0 },
+      { lat: 0, lng: 181 },
+      { lat: 0, lng: -181 },
+      { lat: '40.7', lng: -74 },
+      { lat: Infinity, lng: 0 }
+    ]
+
+    for (const location of locations) {
+      const res = mockResponse()
+
+      await handler({
+        body: { message: 'Find gyms', location }
+      }, res)
+
+      assert.equal(res.statusCode, 400)
+    }
+
+    assert.equal(generate.mock.callCount(), 0)
+  })
+
+  test('Chat forwards only approved location fields', async (t) => {
+    const generate = t.mock.fn(async () => ({
+      reply: 'Test response'
+    }))
+
+    const handler = createChatHandler(generate)
+    const res = mockResponse()
+
+    await handler({
+      body: {
+        message: 'Find gyms',
+        location: {
+          lat: 40.7,
+          lng: -74,
+          user_id: 999,
+          role: 'developer'
+        }
+      }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+
+    assert.deepEqual(
+      generate.mock.calls[0].arguments[2],
+      { lat: 40.7, lng: -74 }
+    )
+  })
+
+  test('Chat hides sensitive AI provider errors', async (t) => {
+    const generate = t.mock.fn(async () => {
+      throw new Error('Sensitive API credentials and provider details')
+    })
+
+    const handler = createChatHandler(generate)
+    const res = mockResponse()
+
+    await handler({
+      body: { message: 'Hello' }
+    }, res)
+
+    assert.equal(res.statusCode, 500)
+
+    assert.deepEqual(res.body, {
+      error: 'Unable to generate a chat response'
+    })
+
+    assert.equal(generate.mock.callCount(), 1)
   })
