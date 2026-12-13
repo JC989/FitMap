@@ -17,6 +17,8 @@ import {
 import GymMap from '../components/GymMap'
 import EquipmentList from '../components/EquipmentList'
 import ReviewList from '../components/ReviewList'
+import ReviewForm from '../components/ReviewForm'
+import MaintenanceForm from '../components/MaintenanceForm'
 
 import { gymService } from '../services/gymService'
 
@@ -33,7 +35,8 @@ function GymDetails() {
   const [error, setError] = useState('')
   const [failedPhoto, setFailedPhoto] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
-
+  const [showReviewForm, setShowReviewForm] = useState(false)
+ const [showMaintenanceForm, setShowMaintenanceForm] = useState(false)
   useEffect(() => {
     let cancelled = false
 
@@ -240,28 +243,26 @@ function GymDetails() {
 
         <div className="gym-details-actions">
           <button
-            className="gym-review-button"
-            disabled
-            title="Review submission is coming soon"
-          >
-            <Star size={19} />
-            Write a review
-          </button>
+  className="gym-review-button"
+  onClick={() => setShowReviewForm(true)}
+>
+  <Star size={19} />
+  Write a review
+</button>
 
           <button
-            className="gym-report-button"
-            disabled
-            title="Maintenance reporting is coming soon"
-          >
-            <Flag size={19} />
-            Report an issue
-          </button>
+  className="gym-report-button"
+  onClick={() => setShowMaintenanceForm(true)}
+>
+  <Flag size={19} />
+  Report an issue
+</button>
         </div>
 
-        <p className="gym-actions-note">
-          Review submission and maintenance reporting
-          are coming soon.
-        </p>
+      <p className="gym-actions-note">
+  Reviews and maintenance reports are currently
+  available in preview mode.
+</p>
 
       </section>
 
@@ -367,6 +368,21 @@ function GymDetails() {
         </aside>
 
       </div>
+
+      {showReviewForm && (
+  <ReviewForm
+    gymName={gym.name}
+    onClose={() => setShowReviewForm(false)}
+  />
+)}
+
+{showMaintenanceForm && (
+  <MaintenanceForm
+    gymName={gym.name}
+    equipment={equipment}
+    onClose={() => setShowMaintenanceForm(false)}
+  />
+)}
 
     </main>
   )

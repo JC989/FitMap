@@ -7,6 +7,7 @@ import Explore from './pages/Explore'
 import GymDetails from './pages/GymDetails'
 import About from './pages/About'
 import Municipal from './pages/Municipal'
+import Admin from './pages/Admin'
 
 import './App.css'
 
@@ -44,6 +45,8 @@ function App() {
 
         <Route path="/municipal" element={<Municipal />} />
 
+        <Route path="/admin" element={<Admin />} />
+        
         <Route path="/gyms/:gymId" element={<GymDetails />} />
 
         <Route
