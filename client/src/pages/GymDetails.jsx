@@ -17,6 +17,7 @@ import {
 import GymMap from '../components/GymMap'
 import EquipmentList from '../components/EquipmentList'
 import ReviewList from '../components/ReviewList'
+import ReviewForm from '../components/ReviewForm'
 
 import { gymService } from '../services/gymService'
 
@@ -33,7 +34,7 @@ function GymDetails() {
   const [error, setError] = useState('')
   const [failedPhoto, setFailedPhoto] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
-
+  const [showReviewForm, setShowReviewForm] = useState(false)
   useEffect(() => {
     let cancelled = false
 
@@ -240,13 +241,12 @@ function GymDetails() {
 
         <div className="gym-details-actions">
           <button
-            className="gym-review-button"
-            disabled
-            title="Review submission is coming soon"
-          >
-            <Star size={19} />
-            Write a review
-          </button>
+  className="gym-review-button"
+  onClick={() => setShowReviewForm(true)}
+>
+  <Star size={19} />
+  Write a review
+</button>
 
           <button
             className="gym-report-button"
@@ -258,10 +258,10 @@ function GymDetails() {
           </button>
         </div>
 
-        <p className="gym-actions-note">
-          Review submission and maintenance reporting
-          are coming soon.
-        </p>
+       <p className="gym-actions-note">
+  Review submission is available in preview mode.
+  Maintenance reporting is coming soon.
+</p>
 
       </section>
 
@@ -367,6 +367,13 @@ function GymDetails() {
         </aside>
 
       </div>
+
+      {showReviewForm && (
+  <ReviewForm
+    gymName={gym.name}
+    onClose={() => setShowReviewForm(false)}
+  />
+)}
 
     </main>
   )
