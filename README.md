@@ -138,7 +138,9 @@ For roles, permissions and all environment variables, see [Authentication and Au
 
 ## Team
 
-<table>
+<div align="center">
+
+<table align="center">
   <tr>
     <td align="center" width="200">
       <img src="https://github.com/JC989.png?size=100" width="100" height="100" alt="JC989"><br>
@@ -190,6 +192,8 @@ For roles, permissions and all environment variables, see [Authentication and Au
     </td>
   </tr>
 </table>
+
+</div>
 
 ## License
 
