@@ -16,6 +16,12 @@ import promotionsRouter from './routes/promotions.js';
 import reportsRouter from './routes/reports.js';
 import chatRouter from './routes/chat.js';
 import cors from 'cors';
+import {
+  securityHeaders,
+  protectOrigin,
+  handleApiError
+} from './middleware/security.js';
+
 
 const app = express();
 const PgSession = connectPgSimple(session);
@@ -29,7 +35,15 @@ app.use(cors({
   credentials: true
 }));
 
-app.use(express.json());
+app.disable('x-powered-by');
+
+app.use(securityHeaders);
+app.use('/api', protectOrigin);
+
+app.use(express.json({
+  limit: '100kb'
+}));
+
 
 app.use(session({
   store: new PgSession({
@@ -64,6 +78,9 @@ app.use('/api/chat', chatRouter)
 app.get('/', (req, res) => {
     res.status(200).send('<h1 style="text-align: center; margin-top: 50px;"> FitMap API is running! </h1>')
 })
+
+// Return sanitized errors for all API routes
+app.use(handleApiError);
 
 // Start the server and listen on port 3000
 const PORT = process.env.PORT || 3000

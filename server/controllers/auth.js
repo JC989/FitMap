@@ -1,5 +1,7 @@
 import bcrypt from 'bcrypt';
 import { pool } from '../config/database.js';
+import { isValidBody } from '../utils/validation.js';
+
 
 const publicUser = (user) => ({
   user_id: user.user_id,
@@ -11,7 +13,14 @@ const publicUser = (user) => ({
 
 // Register a new user
 export const register = async (req, res) => {
+  if (!isValidBody(req.body)) {
+    return res.status(400).json({
+      error: 'Invalid request body'
+    });
+  }
+
   const { username, email, password } = req.body;
+
 
   if (
     typeof username !== 'string' ||
@@ -58,11 +67,21 @@ export const register = async (req, res) => {
 
 // Log in an existing user
 export const login = async (req, res, next) => {
+  if (!isValidBody(req.body)) {
+    return res.status(400).json({
+      error: 'Invalid request body'
+    });
+  }
+
   const { email, password } = req.body;
 
   if (
     typeof email !== 'string' ||
     typeof password !== 'string' ||
+    !email.trim() ||
+    email.trim().length > 255 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
+    !password.length ||
     Buffer.byteLength(password, 'utf8') > 72
   ) {
     return res.status(400).json({
@@ -72,7 +91,10 @@ export const login = async (req, res, next) => {
 
   try {
     const { rows } = await pool.query(
-      'SELECT * FROM users WHERE LOWER(email) = $1',
+      `SELECT user_id, username, email, role,
+        municipal_id, password_hash
+ FROM users
+ WHERE LOWER(email) = $1`,
       [email.trim().toLowerCase()]
     );
 

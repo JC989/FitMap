@@ -75,6 +75,46 @@ import {
     createChatHandler
   } from '../controllers/chat.js';
 
+  import {
+    getUsers,
+    getUserById,
+    updateUser,
+    deleteUser
+  } from '../controllers/users.js';
+
+  import {
+    register,
+    login
+  } from '../controllers/auth.js';
+
+  import {
+    requireAuth,
+    requireSelf
+  } from '../middleware/auth.js';
+
+  import {
+    securityHeaders,
+    protectOrigin,
+    handleApiError
+  } from '../middleware/security.js';
+
+  import {
+    getEquipmentTypes,
+    getEquipmentTypeById,
+    createEquipmentType,
+    updateEquipmentType,
+    deleteEquipmentType
+  } from '../controllers/equipmentTypes.js';
+
+  import {
+    getGyms,
+    getGymById,
+    getGymsNearby,
+    filterEquipment
+  } from '../controllers/gyms.js';
+
+  import bcrypt from 'bcrypt';
+
 function mockResponse() {
   return {
     statusCode: 200,
@@ -4137,3 +4177,812 @@ test('Maintenance update rejects malformed request bodies', async (t) => {
 
     assert.equal(generate.mock.callCount(), 1)
   })
+
+
+  //
+  // Batch 7: User account security
+  //
+
+  test('Users cannot modify protected account fields', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      throw new Error('Database should not be called');
+    });
+
+    for (const field of [
+      'user_id',
+      'role',
+      'municipal_id',
+      'password',
+      'password_hash',
+      'created_at'
+    ]) {
+      const req = {
+        user: { user_id: 5, role: 'visitor' },
+        params: { id: '5' },
+        body: { [field]: 'unauthorized' }
+      };
+
+      const res = mockResponse();
+
+      await updateUser(req, res);
+
+      assert.equal(res.statusCode, 403);
+    }
+
+    assert.equal(query.mock.callCount(), 0);
+  });
+
+  test('User updates reject invalid profile data', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      throw new Error('Database should not be called');
+    });
+
+    for (const body of [
+      null,
+      [],
+      {},
+      { username: '' },
+      { username: '   ' },
+      { username: 'a'.repeat(51) },
+      { username: 123 },
+      { email: 'invalid-email' },
+      { email: null }
+    ]) {
+      const res = mockResponse();
+
+      await updateUser({
+        user: { user_id: 5 },
+        params: { id: '5' },
+        body
+      }, res);
+
+      assert.equal(res.statusCode, 400);
+    }
+
+    assert.equal(query.mock.callCount(), 0);
+  });
+
+  test('User updates normalize profile fields', async (t) => {
+    t.mock.method(pool, 'query', async (sql, params) => {
+      assert.deepEqual(params, [
+        'UpdatedName',
+        'user@example.com',
+        5
+      ]);
+
+      assert.doesNotMatch(sql, /password_hash/);
+
+      return {
+        rows: [{
+          user_id: 5,
+          username: 'UpdatedName',
+          email: 'user@example.com'
+        }]
+      };
+    });
+
+    const res = mockResponse();
+
+    await updateUser({
+      user: { user_id: 5 },
+      params: { id: '5' },
+      body: {
+        username: ' UpdatedName ',
+        email: ' USER@EXAMPLE.COM '
+      }
+    }, res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.email, 'user@example.com');
+  });
+
+  test('User retrieval excludes password hashes', async (t) => {
+    t.mock.method(pool, 'query', async (sql) => {
+      assert.doesNotMatch(sql, /password_hash/);
+      assert.doesNotMatch(sql, /SELECT\s+\*/i);
+
+      return {
+        rows: [{ user_id: 5, username: 'visitor' }]
+      };
+    });
+
+    const res = mockResponse();
+
+    await getUsers({}, res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal('password_hash' in res.body[0], false);
+  });
+
+  test('User retrieval uses authenticated identity', async (t) => {
+    t.mock.method(pool, 'query', async (sql, params) => {
+      assert.deepEqual(params, [5]);
+
+      return { rows: [{ user_id: 5 }] };
+    });
+
+    const res = mockResponse();
+
+    await getUserById({
+      user: { user_id: 5 },
+      params: { id: '5' }
+    }, res);
+
+    assert.equal(res.statusCode, 200);
+  });
+
+  test('Users cannot access another account', () => {
+    const res = mockResponse();
+
+    let called = false;
+
+    requireSelf({
+      user: { user_id: 5 },
+      params: { id: '9' }
+    }, res, () => {
+      called = true;
+    });
+
+    assert.equal(res.statusCode, 403);
+    assert.equal(called, false);
+  });
+
+  test('User controllers reject invalid IDs', async (t) => {
+    const query = t.mock.method(pool, 'query', async () => {
+      throw new Error('Database should not be called');
+    });
+
+    for (const controller of [
+      getUserById,
+      updateUser,
+      deleteUser
+    ]) {
+      const res = mockResponse();
+
+      await controller({
+        user: { user_id: 5 },
+        params: { id: 'invalid' },
+        body: { username: 'ValidName' }
+      }, res);
+
+      assert.equal(res.statusCode, 400);
+    }
+
+    assert.equal(query.mock.callCount(), 0);
+  });
+
+  test('Account deletion destroys the current session', async (t) => {
+    t.mock.method(pool, 'query', async (sql, params) => {
+      assert.deepEqual(params, [5]);
+      return { rowCount: 1 };
+    });
+
+    let destroyed = false;
+    let cleared = false;
+
+    const res = mockResponse();
+
+    res.clearCookie = (name) => {
+      assert.equal(name, 'fitmap.sid');
+      cleared = true;
+      return res;
+    };
+
+    await deleteUser({
+      user: { user_id: 5 },
+      params: { id: '5' },
+      session: {
+        destroy(callback) {
+          destroyed = true;
+          callback(null);
+        }
+      }
+    }, res);
+
+    assert.equal(res.statusCode, 204);
+    assert.equal(destroyed, true);
+    assert.equal(cleared, true);
+  });
+
+  test('Account deletion handles related record conflicts', async (t) => {
+    t.mock.method(pool, 'query', async () => {
+      throw Object.assign(new Error('Sensitive details'), {
+        code: '23503'
+      });
+    });
+
+    const res = mockResponse();
+
+    await deleteUser({
+      user: { user_id: 5 },
+      params: { id: '5' }
+    }, res);
+
+    assert.equal(res.statusCode, 409);
+    assert.doesNotMatch(
+      JSON.stringify(res.body),
+      /Sensitive details/
+    );
+  });
+
+  test('User controllers hide internal database errors', async (t) => {
+    t.mock.method(pool, 'query', async () => {
+      throw new Error('Sensitive database credentials');
+    });
+
+    const res = mockResponse();
+
+    await getUsers({}, res);
+
+    assert.equal(res.statusCode, 500);
+    assert.equal(res.body.error, 'Internal server error');
+  });
+
+
+//
+// Batch 7: Authentication security
+//
+
+test('Registration rejects malformed request bodies', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be called');
+  });
+
+  for (const body of [undefined, null, [], 'invalid']) {
+    const res = mockResponse();
+
+    await register({ body }, res);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Registration prevents privilege escalation', async (t) => {
+  t.mock.method(bcrypt, 'hash', async (password, rounds) => {
+    assert.equal(rounds, 12);
+    return 'mock-password-hash';
+  });
+
+  t.mock.method(pool, 'query', async (sql, params) => {
+    assert.match(sql, /'visitor'/);
+
+    assert.deepEqual(params, [
+      'NewUser',
+      'user@example.com',
+      'mock-password-hash'
+    ]);
+
+    return {
+      rows: [{
+        user_id: 5,
+        username: 'NewUser',
+        email: 'user@example.com',
+        role: 'visitor',
+        municipal_id: null,
+        password_hash: 'mock-password-hash'
+      }]
+    };
+  });
+
+  const res = mockResponse();
+
+  await register({
+    body: {
+      username: 'NewUser',
+      email: 'USER@EXAMPLE.COM',
+      password: 'SecurePassword123',
+      role: 'developer',
+      municipal_id: 999
+    }
+  }, res);
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.user.role, 'visitor');
+  assert.equal(res.body.user.municipal_id, null);
+  assert.equal('password_hash' in res.body.user, false);
+});
+
+test('Registration rejects invalid credentials', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be called');
+  });
+
+  for (const body of [
+    { username: '', email: 'a@example.com', password: 'SecurePassword123' },
+    { username: 'ValidUser', email: 'invalid', password: 'SecurePassword123' },
+    { username: 'ValidUser', email: 'a@example.com', password: 'short' },
+    { username: 'ValidUser', email: 'a@example.com', password: 'a'.repeat(73) }
+  ]) {
+    const res = mockResponse();
+
+    await register({ body }, res);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Login rejects malformed credentials', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be called');
+  });
+
+  for (const body of [
+    undefined,
+    null,
+    [],
+    {},
+    { email: 'invalid', password: 'password' },
+    { email: 'a@example.com', password: '' },
+    { email: 'a@example.com', password: 'a'.repeat(73) }
+  ]) {
+    const res = mockResponse();
+
+    await login({ body }, res, assert.fail);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Login regenerates the session and hides password hashes', async (t) => {
+  t.mock.method(bcrypt, 'compare', async () => true);
+
+  t.mock.method(pool, 'query', async (sql, params) => {
+    assert.deepEqual(params, ['user@example.com']);
+
+    return {
+      rows: [{
+        user_id: 5,
+        username: 'NewUser',
+        email: 'user@example.com',
+        role: 'visitor',
+        municipal_id: null,
+        password_hash: 'mock-hash'
+      }]
+    };
+  });
+
+  let regenerated = false;
+  let saved = false;
+
+  const req = {
+    body: {
+      email: ' USER@EXAMPLE.COM ',
+      password: 'SecurePassword123'
+    },
+    session: {
+      regenerate(callback) {
+        regenerated = true;
+        callback(null);
+      },
+      save(callback) {
+        saved = true;
+        callback(null);
+      }
+    }
+  };
+
+  const res = mockResponse();
+
+  await login(req, res, assert.fail);
+
+  assert.equal(regenerated, true);
+  assert.equal(saved, true);
+  assert.equal(req.session.userId, 5);
+  assert.equal(res.statusCode, 200);
+  assert.equal('password_hash' in res.body.user, false);
+});
+
+test('Login rejects incorrect passwords', async (t) => {
+  t.mock.method(bcrypt, 'compare', async () => false);
+
+  t.mock.method(pool, 'query', async () => ({
+    rows: [{ user_id: 5, password_hash: 'mock-hash' }]
+  }));
+
+  const res = mockResponse();
+
+  await login({
+    body: {
+      email: 'user@example.com',
+      password: 'IncorrectPassword'
+    }
+  }, res, assert.fail);
+
+  assert.equal(res.statusCode, 401);
+});
+
+test('Authentication rejects sessions for deleted users', async (t) => {
+  t.mock.method(pool, 'query', async () => ({
+    rows: []
+  }));
+
+  const res = mockResponse();
+
+  await requireAuth({
+    session: { userId: 5 }
+  }, res, assert.fail);
+
+  assert.equal(res.statusCode, 401);
+});
+
+test('Authentication uses the current database role', async (t) => {
+  t.mock.method(pool, 'query', async () => ({
+    rows: [{
+      user_id: 5,
+      role: 'visitor',
+      municipal_id: null
+    }]
+  }));
+
+  const req = {
+    session: {
+      userId: 5,
+      role: 'developer'
+    }
+  };
+
+  let called = false;
+
+  await requireAuth(req, mockResponse(), () => {
+    called = true;
+  });
+
+  assert.equal(called, true);
+  assert.equal(req.user.role, 'visitor');
+});
+
+
+//
+// Batch 7: Application security middleware
+//
+
+const mockSecurityRequest = (method, headers = {}) => ({
+  method,
+  path: '/api/users',
+  get(name) {
+    return headers[name.toLowerCase()];
+  },
+  is(type) {
+    return headers['content-type'] === type;
+  }
+});
+
+test('Security middleware applies protective headers', () => {
+  const res = mockResponse();
+
+  const headers = {};
+
+  res.setHeader = (name, value) => {
+    headers[name] = value;
+  };
+
+  let called = false;
+
+  securityHeaders({
+    path: '/api/users'
+  }, res, () => {
+    called = true;
+  });
+
+  assert.equal(called, true);
+  assert.equal(headers['X-Content-Type-Options'], 'nosniff');
+  assert.equal(headers['X-Frame-Options'], 'DENY');
+  assert.equal(headers['Referrer-Policy'], 'no-referrer');
+  assert.equal(headers['Cache-Control'], 'no-store');
+});
+
+test('Origin protection rejects unauthorized origins', () => {
+  const res = mockResponse();
+
+  protectOrigin(
+    mockSecurityRequest('POST', {
+      origin: 'https://unauthorized.invalid'
+    }),
+    res,
+    assert.fail
+  );
+
+  assert.equal(res.statusCode, 403);
+});
+
+test('Origin protection permits the configured frontend', () => {
+  const origin =
+    process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+
+  let called = false;
+
+  protectOrigin(
+    mockSecurityRequest('POST', {
+      origin,
+      'content-type': 'application/json',
+      'content-length': '20'
+    }),
+    mockResponse(),
+    () => {
+      called = true;
+    }
+  );
+
+  assert.equal(called, true);
+});
+
+test('Origin protection rejects cross-site browser requests', () => {
+  const res = mockResponse();
+
+  protectOrigin(
+    mockSecurityRequest('DELETE', {
+      'sec-fetch-site': 'cross-site'
+    }),
+    res,
+    assert.fail
+  );
+
+  assert.equal(res.statusCode, 403);
+});
+
+test('Origin protection rejects unexpected body formats', () => {
+  const res = mockResponse();
+
+  protectOrigin(
+    mockSecurityRequest('POST', {
+      'content-type': 'text/plain',
+      'content-length': '20'
+    }),
+    res,
+    assert.fail
+  );
+
+  assert.equal(res.statusCode, 415);
+});
+
+test('Origin protection permits safe read requests', () => {
+  let called = false;
+
+  protectOrigin(
+    mockSecurityRequest('GET'),
+    mockResponse(),
+    () => {
+      called = true;
+    }
+  );
+
+  assert.equal(called, true);
+});
+
+test('Central error handler sanitizes unexpected errors', () => {
+  const res = mockResponse();
+
+  handleApiError(
+    new Error('Sensitive internal details'),
+    {},
+    res,
+    assert.fail
+  );
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.error, 'Internal server error');
+});
+
+test('Central error handler rejects malformed JSON', () => {
+  const res = mockResponse();
+
+  handleApiError(
+    { type: 'entity.parse.failed' },
+    {},
+    res,
+    assert.fail
+  );
+
+  assert.equal(res.statusCode, 400);
+});
+
+test('Central error handler rejects oversized bodies', () => {
+  const res = mockResponse();
+
+  handleApiError(
+    { type: 'entity.too.large' },
+    {},
+    res,
+    assert.fail
+  );
+
+  assert.equal(res.statusCode, 413);
+});
+
+
+//
+// Batch 7: Resource validation and error handling
+//
+
+test('Gym creation rejects invalid fields', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be called');
+  });
+
+  for (const body of [
+    null,
+    {},
+    { name: '' },
+    { name: 'Gym', latitude: 91 },
+    { name: 'Gym', longitude: -181 },
+    { name: 'Gym', wheelchair_accessible: 'true' },
+    { name: 'Gym', photo_url: 'javascript:alert(1)' }
+  ]) {
+    const res = mockResponse();
+
+    await createGym({
+      user: { municipal_id: 1 },
+      body
+    }, res);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Gym controllers reject invalid IDs', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be called');
+  });
+
+  for (const controller of [
+    getGymById,
+    updateGym,
+    deleteGym
+  ]) {
+    const res = mockResponse();
+
+    await controller({
+      user: { municipal_id: 1 },
+      params: { id: 'invalid' },
+      body: { name: 'Gym' }
+    }, res);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Nearby gym searches reject invalid coordinates and radius', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be called');
+  });
+
+  for (const params of [
+    {},
+    { lat: '', lng: '0' },
+    { lat: '91', lng: '0' },
+    { lat: '0', lng: '181' },
+    { lat: '0', lng: '0', radius: '-1' },
+    { lat: '0', lng: '0', radius: '51' }
+  ]) {
+    const res = mockResponse();
+
+    await getGymsNearby({ query: params }, res);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Equipment search rejects malformed filters', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be called');
+  });
+
+  for (const params of [
+    {},
+    { equipment: [] },
+    { equipment: '   ' },
+    { equipment: 'a'.repeat(101) },
+    { equipment: 'Pull-up Bar', accessible: 'invalid' }
+  ]) {
+    const res = mockResponse();
+
+    await filterEquipment({ query: params }, res);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Inventory creation rejects invalid equipment data', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be called');
+  });
+
+  for (const body of [
+    null,
+    {},
+    { gym_id: 0, equipment_type_id: 2 },
+    { gym_id: 1, equipment_type_id: 2, quantity: -1 },
+    { gym_id: 1, equipment_type_id: 2, quantity: 1.5 },
+    { gym_id: 1, equipment_type_id: 2, condition: 'invalid' },
+    { gym_id: 1, equipment_type_id: 2, last_updated: 'invalid' }
+  ]) {
+    const res = mockResponse();
+
+    await createInventoryItem({
+      user: { municipal_id: 1 },
+      body
+    }, res);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Equipment types reject invalid field values', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be called');
+  });
+
+  for (const body of [
+    null,
+    {},
+    { name: '' },
+    { name: 'a'.repeat(101) },
+    { name: 'Bar', category: 123 },
+    { name: 'Bar', category: 'a'.repeat(51) }
+  ]) {
+    const res = mockResponse();
+
+    await createEquipmentType({ body }, res);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Equipment type controllers reject invalid IDs', async (t) => {
+  const query = t.mock.method(pool, 'query', async () => {
+    throw new Error('Database should not be called');
+  });
+
+  for (const controller of [
+    getEquipmentTypeById,
+    updateEquipmentType,
+    deleteEquipmentType
+  ]) {
+    const res = mockResponse();
+
+    await controller({
+      params: { id: 'invalid' },
+      body: { name: 'Bar' }
+    }, res);
+
+    assert.equal(res.statusCode, 400);
+  }
+
+  assert.equal(query.mock.callCount(), 0);
+});
+
+test('Resource controllers hide internal database errors', async (t) => {
+  t.mock.method(pool, 'query', async () => {
+    throw new Error('Sensitive database details');
+  });
+
+  for (const controller of [
+    getGyms,
+    getEquipmentTypes
+  ]) {
+    const res = mockResponse();
+
+    await controller({}, res);
+
+    assert.equal(res.statusCode, 500);
+    assert.equal(res.body.error, 'Internal server error');
+  }
+});
