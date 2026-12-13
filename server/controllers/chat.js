@@ -1,10 +1,9 @@
 
 import { generateChatReply } from '../services/chat.js'
 import { isValidBody } from '../utils/validation.js'
+import { MAX_HISTORY_ENTRIES, MAX_HISTORY_BYTES } from '../utils/chatHistory.js'
 
 const MAX_MESSAGE_LENGTH = 2000
-const MAX_HISTORY_ENTRIES = 30
-const MAX_HISTORY_BYTES = 65536
 
 const isValidLocation = (location) => {
   if (!isValidBody(location)) return false
