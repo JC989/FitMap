@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { municipalService } from '../services/municipalService';
 import { gymService } from '../services/gymService';
 import './Municipal.css';
+import TableauDashboard from '../components/TableauDashboard';
 
 const tabs = [
   'Overview',
@@ -679,19 +680,8 @@ function Municipal() {
                   )}
                 </section>
 
-                <section className="municipal-panel">
-                  <h2>Tableau Operations Dashboard</h2>
+                <TableauDashboard />
 
-                  <p>
-                    Explore gym popularity, maintenance trends,
-                    and visitor ratings through the FitMap
-                    Tableau operations dashboard.
-                  </p>
-
-                  <p className="municipal-muted">
-                    Online dashboard link pending publication.
-                  </p>
-                </section>
               </>
             )}
           </>
