@@ -80,14 +80,29 @@ if (!rows.length) {
 
 export const updateInventoryItem = async (req, res) => {
   try {
+    const municipalId = req.user.municipal_id
+
+    if (!municipalId) {
+      return res.status(403).json({
+        error: 'No municipality assigned'
+        })
+      }
     const keys = fields.filter(f => f in req.body)
     if (!keys.length) return res.status(400).json({ error: 'No valid fields to update' })
     const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(', ')
     const n = keys.length
     const { rows } = await pool.query(
-      `UPDATE equipment_inventory SET ${sets}
-       WHERE gym_id = $${n + 1} AND equipment_type_id = $${n + 2} RETURNING *`,
-      [...keys.map(k => req.body[k]), req.params.gymId, req.params.equipmentTypeId])
+    `UPDATE equipment_inventory SET ${sets}
+    WHERE gym_id = $${n + 1}
+    AND equipment_type_id = $${n + 2}
+    AND EXISTS (
+      SELECT 1 FROM outdoor_gyms
+      WHERE outdoor_gyms.gym_id = equipment_inventory.gym_id
+      AND outdoor_gyms.municipal_id = $${n + 3}
+    )
+    RETURNING *`,
+  [...keys.map(k => req.body[k]), req.params.gymId,
+   req.params.equipmentTypeId, municipalId])
     if (!rows.length) return res.status(404).json({ error: 'Inventory item not found' })
     res.status(200).json(rows[0])
   } catch (error) {
@@ -97,9 +112,23 @@ export const updateInventoryItem = async (req, res) => {
 
 export const deleteInventoryItem = async (req, res) => {
   try {
+    const municipalId = req.user.municipal_id
+
+    if (!municipalId) {
+      return res.status(403).json({
+        error: 'No municipality assigned'
+        })
+      }
     const { rowCount } = await pool.query(
-      'DELETE FROM equipment_inventory WHERE gym_id = $1 AND equipment_type_id = $2',
-      [req.params.gymId, req.params.equipmentTypeId])
+  `DELETE FROM equipment_inventory
+   WHERE gym_id = $1
+   AND equipment_type_id = $2
+   AND EXISTS (
+     SELECT 1 FROM outdoor_gyms
+     WHERE outdoor_gyms.gym_id = equipment_inventory.gym_id
+     AND outdoor_gyms.municipal_id = $3
+   )`,
+  [req.params.gymId, req.params.equipmentTypeId, municipalId])
     if (!rowCount) return res.status(404).json({ error: 'Inventory item not found' })
     res.status(204).end()
   } catch (error) {
