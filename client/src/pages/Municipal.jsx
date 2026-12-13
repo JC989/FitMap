@@ -5,6 +5,7 @@ import { municipalService } from '../services/municipalService';
 import { gymService } from '../services/gymService';
 import './Municipal.css';
 import TableauDashboard from '../components/TableauDashboard';
+import MaintenanceManager from '../components/MaintenanceManager'
 
 const tabs = [
   'Overview',
@@ -575,68 +576,20 @@ function Municipal() {
               </section>
             )}
 
-            {activeTab === 'Maintenance' && (
-              <>
-                <section className="municipal-panel">
-                  <h2>Active Repair Queue</h2>
-                  {renderRepairQueue()}
-                </section>
+           {activeTab === 'Maintenance' && (
+  <>
+    <section className="municipal-panel">
+      <h2>Active Repair Queue</h2>
+      {renderRepairQueue()}
+    </section>
 
-                <section className="municipal-panel">
-                  <h2>Maintenance History</h2>
-
-                  {!municipalMaintenance.length ? (
-                    <EmptyState message="No maintenance requests." />
-                  ) : (
-                    <div className="municipal-table-wrapper">
-                      <table className="municipal-table">
-                        <thead>
-                          <tr>
-                            <th>ID</th>
-                            <th>Gym</th>
-                            <th>Equipment</th>
-                            <th>Description</th>
-                            <th>Status</th>
-                            <th>Reported</th>
-                            <th>Scheduled</th>
-                            <th>Resolved</th>
-                          </tr>
-                        </thead>
-
-                        <tbody>
-                          {municipalMaintenance.map((item) => (
-                            <tr key={item.request_id}>
-                              <td>#{item.request_id}</td>
-                              <td>
-                                {gymNames.get(
-                                  String(item.gym_id)
-                                )}
-                              </td>
-                              <td>
-                                {equipmentNames.get(
-                                  String(item.equipment_type_id)
-                                )}
-                              </td>
-                              <td>{item.description}</td>
-                              <td>
-                                <StatusBadge value={item.status} />
-                              </td>
-                              <td>{formatDate(item.created_at)}</td>
-                              <td>
-                                {formatDate(item.scheduled_for)}
-                              </td>
-                              <td>
-                                {formatDate(item.resolved_at)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
-              </>
-            )}
+    <MaintenanceManager
+      requests={municipalMaintenance}
+      gymNames={gymNames}
+      equipmentNames={equipmentNames}
+    />
+  </>
+)}
 
             {activeTab === 'Analytics' && (
               <>
