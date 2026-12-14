@@ -4,6 +4,7 @@
 [![License][license-shield]][license-url]
 
 **Free fitness. Stronger communities.**
+
 **Live site:** https://fitmap.onrender.com (free hosting, so the first load can take about a minute)
 
 ## Outline
