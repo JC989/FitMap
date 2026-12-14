@@ -120,6 +120,43 @@ function MapFocus({ gyms, selectedGym, userLocation }) {
   return null
 }
 
+// Explain the meaning of each map marker
+function MapLegend() {
+  return (
+    <div
+      className="gym-map-legend"
+      role="group"
+      aria-label="Map legend"
+    >
+      <h4>Map legend</h4>
+
+      <div className="map-legend-item">
+        <span
+          className="map-legend-pin"
+          aria-hidden="true"
+        />
+        <span>Outdoor gym</span>
+      </div>
+
+      <div className="map-legend-item">
+        <span
+          className="map-legend-pin active"
+          aria-hidden="true"
+        />
+        <span>Selected / AI-recommended gym</span>
+      </div>
+
+      <div className="map-legend-item">
+        <span
+          className="map-legend-location"
+          aria-hidden="true"
+        />
+        <span>Your current location</span>
+      </div>
+    </div>
+  )
+}
+
 function GymMap({
   gyms = [],
   selectedGym = null,
@@ -216,6 +253,9 @@ function GymMap({
           </Marker>
         )}
       </MapContainer>
+
+      {/* Display the map legend */}
+      <MapLegend />
     </div>
   )
 }

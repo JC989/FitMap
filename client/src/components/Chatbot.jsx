@@ -11,6 +11,8 @@ import {
   RotateCcw,
   MapPin,
   AlertCircle,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react'
 
 import ReactMarkdown from 'react-markdown'
@@ -37,6 +39,7 @@ function Chatbot({
   onRecommendGyms,
 }) {
   const [isOpen, setIsOpen] = useState(false)
+  const [isExpanded, setIsExpanded] = useState(false)
   const [messages, setMessages] = useState([initialMessage])
   const [history, setHistory] = useState([])
   const [input, setInput] = useState('')
@@ -147,7 +150,7 @@ function Chatbot({
         </button>
       ) : (
         <section
-          className="chatbot-window"
+          className={`chatbot-window${isExpanded ? ' expanded' : ''}`}
           aria-label="FitMap AI assistant"
         >
           <header className="chatbot-header">
@@ -165,6 +168,20 @@ function Chatbot({
             <div className="chatbot-header-actions">
               <button
                 type="button"
+                onClick={() => setIsExpanded((current) => !current)}
+                title={isExpanded ? 'Collapse chatbot' : 'Expand chatbot'}
+                aria-label={isExpanded ? 'Collapse chatbot' : 'Expand chatbot'}
+                aria-expanded={isExpanded}
+              >
+                {isExpanded ? (
+                  <Minimize2 size={18} />
+                ) : (
+                  <Maximize2 size={18} />
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={resetConversation}
                 disabled={loading}
                 title="New conversation"
@@ -176,6 +193,7 @@ function Chatbot({
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
+                title="Close chatbot"
                 aria-label="Close chatbot"
               >
                 <X size={22} />
