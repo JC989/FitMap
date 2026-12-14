@@ -369,3 +369,22 @@
     height: 300px;
   }
 }
+
+
+/* AI-generated gym illustration label */
+.gym-details-hero {
+  position: relative;
+}
+
+.gym-details-image-credit {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  padding: 6px 10px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #ffffff;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  z-index: 2;
+}

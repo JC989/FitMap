@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from 'react'
 import {
   Search,
@@ -25,7 +24,8 @@ function Explore() {
   const [equipmentTypes, setEquipmentTypes] = useState([])
 
   const [search, setSearch] = useState('')
-  const [equipment, setEquipment] = useState('')
+  const [equipment, setEquipment] = useState([])
+  const [equipmentOpen, setEquipmentOpen] = useState(false)
   const [accessibleOnly, setAccessibleOnly] = useState(false)
 
   const [equipmentMatches, setEquipmentMatches] = useState(null)
@@ -102,7 +102,7 @@ const [highlightedGymIds, setHighlightedGymIds] = useState([])
     let cancelled = false
 
     async function filterEquipment() {
-      if (!equipment) {
+      if (equipment.length === 0) {
         setEquipmentMatches(null)
         setFiltering(false)
         setFilterError('')
@@ -113,16 +113,21 @@ const [highlightedGymIds, setHighlightedGymIds] = useState([])
         setFiltering(true)
         setFilterError('')
 
-        const results = await gymService.filterEquipment(
-          equipment,
-          accessibleOnly
+        const results = await Promise.all(
+          equipment.map((type) => gymService.filterEquipment(type, accessibleOnly))
+        )
+        const matchingIds = results.map((items) =>
+          new Set(items.map((gym) => String(gym.gym_id)))
+        )
+        const ids = [...matchingIds[0]].filter((id) =>
+          matchingIds.every((matches) => matches.has(id))
         )
 
         if (!cancelled) {
           setEquipmentMatches({
             equipment,
             accessibleOnly,
-            ids: results.map((gym) => String(gym.gym_id)),
+            ids,
           })
         }
       } catch (err) {
@@ -187,7 +192,7 @@ const [highlightedGymIds, setHighlightedGymIds] = useState([])
           !accessibleOnly || gym.wheelchair_accessible
 
         const matchesEquipment =
-          !equipment || matchingEquipment?.has(id)
+          equipment.length === 0 || matchingEquipment?.has(id)
 
         const matchesLocation =
           !nearbyLookup || nearbyLookup.has(id)
@@ -231,9 +236,17 @@ const [highlightedGymIds, setHighlightedGymIds] = useState([])
       String(gym.gym_id) === String(selectedGym?.gym_id)
   ) || null
 
+  function toggleEquipment(name) {
+    setEquipment((previous) => previous.includes(name)
+      ? previous.filter((item) => item !== name)
+      : [...previous, name])
+    setSelectedGym(null)
+  }
+
   function resetFilters() {
     setSearch('')
-    setEquipment('')
+    setEquipment([])
+    setEquipmentOpen(false)
     setAccessibleOnly(false)
     setEquipmentMatches(null)
     setNearbyGyms(null)
@@ -352,29 +365,39 @@ const [highlightedGymIds, setHighlightedGymIds] = useState([])
         </div>
 
         <div className="explore-filter-row">
-          <div className="equipment-filter">
-            <SlidersHorizontal size={17} />
-
-            <select
-              aria-label="Filter by equipment"
-              value={equipment}
-              onChange={(event) => {
-                setEquipment(event.target.value)
-                setSelectedGym(null)
-              }}
-              disabled={loading}
-            >
-              <option value="">All equipment</option>
-
-              {equipmentTypes.map((type) => (
-                <option
-                  key={type.equipment_type_id}
-                  value={type.name}
-                >
-                  {type.name}
-                </option>
-              ))}
-            </select>
+          <div className="equipment-filter" onKeyDown={(event) => {
+            if (event.key === 'Escape') setEquipmentOpen(false)
+          }}>
+            <button type="button" className="equipment-filter-trigger"
+              aria-expanded={equipmentOpen} aria-controls="equipment-options"
+              disabled={loading} onClick={() => setEquipmentOpen((open) => !open)}>
+              <SlidersHorizontal size={17} />
+              <span>{equipment.length ? `Equipment (${equipment.length})` : 'All equipment'}</span>
+              <span aria-hidden="true">{equipmentOpen ? '▴' : '▾'}</span>
+            </button>
+            {equipmentOpen && (
+              <div id="equipment-options" className="equipment-dropdown">
+                <div className="equipment-dropdown-header">
+                  <strong>Equipment</strong>
+                  <button type="button" className="equipment-clear-button" onClick={() => {
+                    setEquipment([])
+                    setSelectedGym(null)
+                  }}>Clear</button>
+                </div>
+                <p className="equipment-dropdown-hint">Select all equipment you need.</p>
+                <div className="equipment-options">
+                  {equipmentTypes.map((type) => (
+                    <label key={type.equipment_type_id} className="equipment-option">
+                      <input type="checkbox" checked={equipment.includes(type.name)}
+                        onChange={() => toggleEquipment(type.name)} />
+                      <span>{type.name}</span>
+                    </label>
+                  ))}
+                </div>
+                <button type="button" className="equipment-done-button"
+                  onClick={() => setEquipmentOpen(false)}>Done</button>
+              </div>
+            )}
           </div>
 
           <button

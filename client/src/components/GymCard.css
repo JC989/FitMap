@@ -155,3 +155,24 @@
   background: var(--color-primary);
   color: var(--color-white);
 }
+
+
+
+/* Gym location illustration label */
+.gym-image-credit {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  padding: 4px 7px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #ffffff;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.gym-card-image img {
+  display: block;
+  object-position: center;
+}

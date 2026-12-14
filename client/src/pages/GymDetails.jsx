@@ -22,6 +22,7 @@ import MaintenanceForm from '../components/MaintenanceForm'
 
 import { gymService } from '../services/gymService'
 import { useAuth } from '../context/useAuth'
+import { getGymImage } from '../utils/gymImages'
 
 import './GymDetails.css'
 
@@ -126,6 +127,13 @@ function GymDetails() {
     )
   }
 
+  // Use the database photo or local gym illustration
+  const localImage = getGymImage(gym.gym_id)
+  const photoUrl = gym.photo_url || localImage
+  const isIllustration = Boolean(
+    localImage && photoUrl === localImage
+  )
+
   const averageRating = reviews.length
     ? reviews.reduce(
         (sum, review) => sum + Number(review.rating),
@@ -172,16 +180,27 @@ function GymDetails() {
         Back to explore
       </Link>
 
-      {/* Gym photograph */}
+      {/* Gym photograph or illustration */}
 
       <section className="gym-details-hero">
-        {gym.photo_url &&
-        failedPhoto !== gym.photo_url ? (
-          <img
-            src={gym.photo_url}
-            alt={gym.name}
-            onError={() => setFailedPhoto(gym.photo_url)}
-          />
+        {photoUrl && failedPhoto !== photoUrl ? (
+          <>
+            <img
+              src={photoUrl}
+              alt={
+                isIllustration
+                  ? `AI-generated illustration of ${gym.name}`
+                  : gym.name
+              }
+              onError={() => setFailedPhoto(photoUrl)}
+            />
+
+            {isIllustration && (
+              <span className="gym-details-image-credit">
+                AI-generated illustration
+              </span>
+            )}
+          </>
         ) : (
           <div className="gym-details-hero-placeholder">
             <Dumbbell size={85} strokeWidth={1.2} />

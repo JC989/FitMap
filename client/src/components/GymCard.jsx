@@ -10,10 +10,17 @@ import {
   LocateFixed,
 } from 'lucide-react'
 
+import { getGymImage } from '../utils/gymImages'
 import './GymCard.css'
 
 function GymCard({ gym, selected = false, onSelect }) {
   const [failedPhoto, setFailedPhoto] = useState(null)
+
+  // Use the database photo when available,
+  // otherwise use the local gym illustration.
+  const localImage = getGymImage(gym.gym_id)
+  const photoUrl = gym.photo_url || localImage
+  const isIllustration = !gym.photo_url && Boolean(localImage)
 
   // Display city, state and ZIP code
   const location = [
@@ -30,13 +37,25 @@ function GymCard({ gym, selected = false, onSelect }) {
       className={`gym-card ${selected ? 'selected' : ''}`}
     >
       <div className="gym-card-image">
-        {gym.photo_url && failedPhoto !== gym.photo_url ? (
-          <img
-            src={gym.photo_url}
-            alt={gym.name}
-            loading="lazy"
-            onError={() => setFailedPhoto(gym.photo_url)}
-          />
+        {photoUrl && failedPhoto !== photoUrl ? (
+          <>
+            <img
+              src={photoUrl}
+              alt={
+                isIllustration
+                  ? `AI-generated illustration of ${gym.name}`
+                  : gym.name
+              }
+              loading="lazy"
+              onError={() => setFailedPhoto(photoUrl)}
+            />
+
+            {isIllustration && (
+              <span className="gym-image-credit">
+                AI-generated illustration
+              </span>
+            )}
+          </>
         ) : (
           <div className="gym-card-placeholder">
             <Dumbbell size={48} strokeWidth={1.3} />
@@ -83,7 +102,6 @@ function GymCard({ gym, selected = false, onSelect }) {
           )}
         </div>
 
-        {/* Display free access information */}
         <div className="gym-card-free-access">
           Free Access
         </div>
