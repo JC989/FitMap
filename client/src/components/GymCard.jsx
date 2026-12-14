@@ -10,10 +10,12 @@ import {
   LocateFixed,
 } from 'lucide-react'
 
+import { getGymImage } from '../utils/gymImages'
 import './GymCard.css'
 
 function GymCard({ gym, selected = false, onSelect }) {
   const [failedPhoto, setFailedPhoto] = useState(null)
+  const photoUrl = getGymImage(gym)
 
   // Display city, state and ZIP code
   const location = [
@@ -30,13 +32,14 @@ function GymCard({ gym, selected = false, onSelect }) {
       className={`gym-card ${selected ? 'selected' : ''}`}
     >
       <div className="gym-card-image">
-        {gym.photo_url && failedPhoto !== gym.photo_url ? (
-          <img
-            src={gym.photo_url}
-            alt={gym.name}
-            loading="lazy"
-            onError={() => setFailedPhoto(gym.photo_url)}
-          />
+        {photoUrl && failedPhoto !== photoUrl ? (
+  <img
+    src={photoUrl}
+    alt={gym.name}
+    loading="lazy"
+    onError={() => setFailedPhoto(photoUrl)}
+  />
+  
         ) : (
           <div className="gym-card-placeholder">
             <Dumbbell size={48} strokeWidth={1.3} />
