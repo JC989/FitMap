@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { municipalService } from '../services/municipalService';
@@ -346,7 +345,7 @@ function Municipal() {
           {isDeveloper
             ? 'Developer access: You may view all municipalities.'
             : 'Municipal administrator access: You may view your assigned municipality only.'}
-          {' '}Maintenance actions remain in preview mode.
+          {' '}{isDeveloper ? 'Maintenance management is read-only.' : 'Authorized municipal administrators can schedule and resolve repairs.'}
         </p>
 
         {loading ? (
@@ -600,6 +599,8 @@ function Municipal() {
       requests={municipalMaintenance}
       gymNames={gymNames}
       equipmentNames={equipmentNames}
+      canManage={user?.role === 'municipal_admin' && Boolean(assignedMunicipalId) && selectedId === assignedMunicipalId}
+      onRefresh={() => setRefreshKey((key) => key + 1)}
     />
   </>
 )}

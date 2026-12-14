@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react'
 
 import {
@@ -8,6 +7,7 @@ import {
   AlertCircle,
 } from 'lucide-react'
 
+import { municipalService } from '../services/municipalService'
 import './ReviewForm.css'
 import './MaintenanceManager.css'
 
@@ -17,12 +17,15 @@ function MaintenanceActionModal({
   equipmentName,
   action,
   onClose,
+  onSuccess,
 }) {
   const [scheduledDate, setScheduledDate] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState('')
 
+  const [submitting, setSubmitting] = useState(false)
+  const submittingRef = useRef(false)
   const dialogRef = useRef(null)
 
   const titles = {
@@ -53,8 +56,9 @@ function MaintenanceActionModal({
     setError('')
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+    if (submittingRef.current || feedback) return
     clearFeedback()
 
     if (action === 'details') return
@@ -77,11 +81,33 @@ function MaintenanceActionModal({
       return
     }
 
-    setFeedback(
-      action === 'schedule'
-        ? 'Schedule validated successfully. No database changes were made.'
-        : 'Resolution validated successfully. No database changes were made.'
-    )
+    try {
+      submittingRef.current = true
+      setSubmitting(true)
+      if (action === 'schedule') {
+        await municipalService.scheduleMaintenanceRequest(
+          request.request_id, new Date(scheduledDate).toISOString()
+        )
+      } else if (action === 'resolve') {
+        await municipalService.resolveMaintenanceRequest(request.request_id)
+      } else {
+        return
+      }
+      setFeedback(action === 'schedule'
+        ? 'Maintenance scheduled successfully.'
+        : 'Maintenance resolved successfully.')
+    } catch (err) {
+      setError(err.message || 'Unable to update maintenance request.')
+    } finally {
+      submittingRef.current = false
+      setSubmitting(false)
+    }
+  }
+
+  function handleClose() {
+    if (submittingRef.current) return
+    if (feedback) onSuccess()
+    else onClose()
   }
 
   return (
@@ -91,7 +117,7 @@ function MaintenanceActionModal({
       aria-labelledby="maintenance-action-title"
       onCancel={(event) => {
         event.preventDefault()
-        onClose()
+        handleClose()
       }}
     >
       <div className="review-form-header">
@@ -110,7 +136,8 @@ function MaintenanceActionModal({
         <button
           type="button"
           className="review-form-close"
-          onClick={onClose}
+          onClick={handleClose}
+          disabled={submitting}
           aria-label="Close maintenance request"
         >
           <X size={23} />
@@ -118,13 +145,6 @@ function MaintenanceActionModal({
       </div>
 
       <form onSubmit={handleSubmit} noValidate>
-
-        {action !== 'details' && (
-          <div className="review-form-preview">
-            Preview mode — maintenance records will
-            not be modified.
-          </div>
-        )}
 
         <div className="maintenance-request-summary">
           <div>
@@ -179,6 +199,7 @@ function MaintenanceActionModal({
               id="maintenance-scheduled-date"
               type="datetime-local"
               value={scheduledDate}
+              disabled={submitting || Boolean(feedback)}
               onChange={(event) => {
                 setScheduledDate(event.target.value)
                 clearFeedback()
@@ -206,6 +227,7 @@ function MaintenanceActionModal({
               <input
                 type="checkbox"
                 checked={confirmed}
+                disabled={submitting || Boolean(feedback)}
                 onChange={(event) => {
                   setConfirmed(event.target.checked)
                   clearFeedback()
@@ -238,23 +260,25 @@ function MaintenanceActionModal({
           <button
             type="button"
             className="review-form-cancel"
-            onClick={onClose}
+            onClick={handleClose}
+          disabled={submitting}
           >
-            {action === 'details' ? 'Close' : 'Cancel'}
+            {action === 'details' || feedback ? 'Close' : 'Cancel'}
           </button>
 
-          {action !== 'details' && (
+          {action !== 'details' && !feedback && (
             <button
               type="submit"
               className="review-form-submit"
               disabled={
+                submitting ||
                 (action === 'schedule' && !scheduledDate) ||
                 (action === 'resolve' && !confirmed)
               }
             >
-              {action === 'schedule'
-                ? 'Preview Schedule'
-                : 'Preview Resolution'}
+              {submitting ? 'Saving...' : action === 'schedule'
+                ? 'Schedule Repair'
+                : 'Resolve Request'}
             </button>
           )}
         </div>

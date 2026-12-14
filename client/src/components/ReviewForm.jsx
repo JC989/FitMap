@@ -1,7 +1,9 @@
 
-
 import { useState, useEffect, useRef } from 'react'
-import { Star, X, AlertCircle, CheckCircle } from 'lucide-react'
+import { Star, X, AlertCircle } from 'lucide-react'
+
+import { reviewService } from '../services/reviewService'
+import { useAuth } from '../context/useAuth'
 
 import './ReviewForm.css'
 
@@ -13,15 +15,18 @@ const ratingLabels = [
   'Excellent',
 ]
 
-function ReviewForm({ gymName, onClose }) {
+function ReviewForm({ gymId, gymName, onClose, onSuccess }) {
+  const { isAuthenticated, loading } = useAuth()
+
   const [rating, setRating] = useState(0)
   const [hoverRating, setHoverRating] = useState(0)
   const [comment, setComment] = useState('')
   const [photoUrl, setPhotoUrl] = useState('')
   const [error, setError] = useState('')
-  const [previewMessage, setPreviewMessage] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   const dialogRef = useRef(null)
+  const submittingRef = useRef(false)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -34,12 +39,26 @@ function ReviewForm({ gymName, onClose }) {
 
   function clearFeedback() {
     setError('')
-    setPreviewMessage('')
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+
+    if (submittingRef.current || loading) return
+
     clearFeedback()
+
+    if (!isAuthenticated) {
+      setError('Please sign in before submitting a review.')
+      return
+    }
+
+    const numericGymId = Number(gymId)
+
+    if (!Number.isSafeInteger(numericGymId) || numericGymId < 1) {
+      setError('Invalid gym ID.')
+      return
+    }
 
     if (rating < 1 || rating > 5) {
       setError('Please select a rating from 1 to 5 stars.')
@@ -50,18 +69,46 @@ function ReviewForm({ gymName, onClose }) {
       try {
         const url = new URL(photoUrl.trim())
 
-        if (!['http:', 'https:'].includes(url.protocol)) {
-          throw new Error('Invalid protocol')
+        if (
+          !['http:', 'https:'].includes(url.protocol) ||
+          photoUrl.trim().length > 500
+        ) {
+          throw new Error('Invalid URL')
         }
       } catch {
-        setError('Please enter a valid HTTP or HTTPS photo URL.')
+        setError(
+          'Please enter a valid HTTP or HTTPS photo URL (maximum 500 characters).'
+        )
         return
       }
     }
 
-    setPreviewMessage(
-      'Review validated successfully. No database changes were made.'
-    )
+    try {
+      submittingRef.current = true
+      setSubmitting(true)
+
+      await reviewService.create({
+        gym_id: numericGymId,
+        rating,
+        comment: comment.trim() || null,
+        photo_url: photoUrl.trim() || null,
+      })
+    } catch (err) {
+      if (err.status === 401) {
+        setError('Please sign in before submitting a review.')
+      } else if (err.status === 409) {
+        setError('You have already submitted a review for this gym.')
+      } else {
+        setError(err.message || 'Unable to submit your review.')
+      }
+
+      return
+    } finally {
+      submittingRef.current = false
+      setSubmitting(false)
+    }
+
+    onSuccess()
   }
 
   return (
@@ -71,7 +118,10 @@ function ReviewForm({ gymName, onClose }) {
       aria-labelledby="review-form-title"
       onCancel={(event) => {
         event.preventDefault()
-        onClose()
+
+        if (!submittingRef.current) {
+          onClose()
+        }
       }}
     >
       <div className="review-form-header">
@@ -91,6 +141,7 @@ function ReviewForm({ gymName, onClose }) {
           type="button"
           className="review-form-close"
           onClick={onClose}
+          disabled={submitting}
           aria-label="Close review form"
         >
           <X size={23} />
@@ -99,10 +150,11 @@ function ReviewForm({ gymName, onClose }) {
 
       <form onSubmit={handleSubmit} noValidate>
 
-        <div className="review-form-preview">
-          Preview mode — database submissions are
-          temporarily disabled.
-        </div>
+        {!loading && !isAuthenticated && (
+          <div className="review-form-preview">
+            Please sign in to submit a review.
+          </div>
+        )}
 
         <div className="review-form-rating">
           <label>Overall rating</label>
@@ -119,6 +171,7 @@ function ReviewForm({ gymName, onClose }) {
                 type="button"
                 aria-label={`${star} out of 5 stars`}
                 aria-pressed={rating === star}
+                disabled={submitting}
                 onMouseEnter={() => setHoverRating(star)}
                 onClick={() => {
                   setRating(star)
@@ -152,6 +205,7 @@ function ReviewForm({ gymName, onClose }) {
             rows={5}
             maxLength={1000}
             value={comment}
+            disabled={submitting}
             onChange={(event) => {
               setComment(event.target.value)
               clearFeedback()
@@ -172,7 +226,9 @@ function ReviewForm({ gymName, onClose }) {
           <input
             id="review-photo"
             type="url"
+            maxLength={500}
             value={photoUrl}
+            disabled={submitting}
             onChange={(event) => {
               setPhotoUrl(event.target.value)
               clearFeedback()
@@ -192,18 +248,12 @@ function ReviewForm({ gymName, onClose }) {
           </div>
         )}
 
-        {previewMessage && (
-          <div className="review-form-success" role="status">
-            <CheckCircle size={18} />
-            <span>{previewMessage}</span>
-          </div>
-        )}
-
         <div className="review-form-actions">
           <button
             type="button"
             className="review-form-cancel"
             onClick={onClose}
+            disabled={submitting}
           >
             Cancel
           </button>
@@ -211,9 +261,14 @@ function ReviewForm({ gymName, onClose }) {
           <button
             type="submit"
             className="review-form-submit"
-            disabled={rating === 0}
+            disabled={
+              rating === 0 ||
+              submitting ||
+              loading ||
+              !isAuthenticated
+            }
           >
-            Preview Submission
+            {submitting ? 'Submitting...' : 'Submit Review'}
           </button>
         </div>
       </form>

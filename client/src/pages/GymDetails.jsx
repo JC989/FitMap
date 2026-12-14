@@ -21,11 +21,13 @@ import ReviewForm from '../components/ReviewForm'
 import MaintenanceForm from '../components/MaintenanceForm'
 
 import { gymService } from '../services/gymService'
+import { useAuth } from '../context/useAuth'
 
 import './GymDetails.css'
 
 function GymDetails() {
   const { gymId } = useParams()
+  const { isAuthenticated, loading: authLoading } = useAuth()
 
   const [gym, setGym] = useState(null)
   const [equipment, setEquipment] = useState([])
@@ -36,7 +38,8 @@ function GymDetails() {
   const [failedPhoto, setFailedPhoto] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [showReviewForm, setShowReviewForm] = useState(false)
- const [showMaintenanceForm, setShowMaintenanceForm] = useState(false)
+  const [showMaintenanceForm, setShowMaintenanceForm] = useState(false)
+
   useEffect(() => {
     let cancelled = false
 
@@ -243,26 +246,33 @@ function GymDetails() {
 
         <div className="gym-details-actions">
           <button
-  className="gym-review-button"
-  onClick={() => setShowReviewForm(true)}
->
-  <Star size={19} />
-  Write a review
-</button>
+            type="button"
+            className="gym-review-button"
+            onClick={() => setShowReviewForm(true)}
+            disabled={authLoading}
+          >
+            <Star size={19} />
+            Write a review
+          </button>
 
           <button
-  className="gym-report-button"
-  onClick={() => setShowMaintenanceForm(true)}
->
-  <Flag size={19} />
-  Report an issue
-</button>
+            type="button"
+            className="gym-report-button"
+            onClick={() => setShowMaintenanceForm(true)}
+            disabled={authLoading}
+          >
+            <Flag size={19} />
+            Report an issue
+          </button>
         </div>
 
-      <p className="gym-actions-note">
-  Reviews and maintenance reports are currently
-  available in preview mode.
-</p>
+        <p className="gym-actions-note">
+          {authLoading
+            ? 'Checking sign-in status...'
+            : isAuthenticated
+              ? 'Share your experience and help keep outdoor gyms safe by reporting equipment issues.'
+              : 'Sign in to submit reviews and report equipment issues.'}
+        </p>
 
       </section>
 
@@ -369,20 +379,30 @@ function GymDetails() {
 
       </div>
 
-      {showReviewForm && (
-  <ReviewForm
-    gymName={gym.name}
-    onClose={() => setShowReviewForm(false)}
-  />
-)}
+      {/* Review submission form */}
 
-{showMaintenanceForm && (
-  <MaintenanceForm
-    gymName={gym.name}
-    equipment={equipment}
-    onClose={() => setShowMaintenanceForm(false)}
-  />
-)}
+      {showReviewForm && (
+        <ReviewForm
+          gymId={gym.gym_id}
+          gymName={gym.name}
+          onClose={() => setShowReviewForm(false)}
+          onSuccess={() => {
+            setShowReviewForm(false)
+            setReloadKey((key) => key + 1)
+          }}
+        />
+      )}
+
+      {/* Maintenance report form */}
+
+      {showMaintenanceForm && (
+        <MaintenanceForm
+          gymId={gym.gym_id}
+          gymName={gym.name}
+          equipment={equipment}
+          onClose={() => setShowMaintenanceForm(false)}
+        />
+      )}
 
     </main>
   )

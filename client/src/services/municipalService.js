@@ -1,4 +1,3 @@
-
 import { apiRequest } from './api';
 
 export const municipalService = {
@@ -24,6 +23,28 @@ export const municipalService = {
   // Retrieve maintenance requests
   getMaintenanceRequests: () =>
     apiRequest('/maintenance-requests'),
+
+  // Create a maintenance request
+  createMaintenanceRequest: (requestData) =>
+    apiRequest('/maintenance-requests', {
+      method: 'POST',
+      body: JSON.stringify(requestData),
+    }),
+
+  // Schedule a maintenance request
+  scheduleMaintenanceRequest: (id, scheduledFor) =>
+    apiRequest(`/maintenance-requests/${id}/schedule`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        scheduled_for: scheduledFor,
+      }),
+    }),
+
+  // Resolve a maintenance request
+  resolveMaintenanceRequest: (id) =>
+    apiRequest(`/maintenance-requests/${id}/resolve`, {
+      method: 'PATCH',
+    }),
 
   // Retrieve equipment availability analytics
   getEquipmentDemand: () =>

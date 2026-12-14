@@ -1,4 +1,3 @@
-
 import { useState, useEffect, useRef } from 'react'
 
 import {
@@ -8,6 +7,9 @@ import {
   AlertCircle,
   CheckCircle,
 } from 'lucide-react'
+
+import { useAuth } from '../context/useAuth'
+import { municipalService } from '../services/municipalService'
 
 import './ReviewForm.css'
 import './MaintenanceForm.css'
@@ -20,21 +22,32 @@ const conditionLabels = {
 }
 
 function MaintenanceForm({
+  gymId,
   gymName,
   equipment = [],
   onClose,
 }) {
+  const { isAuthenticated, loading: authLoading } = useAuth()
+
   const [equipmentId, setEquipmentId] = useState('')
   const [description, setDescription] = useState('')
   const [error, setError] = useState('')
-  const [previewMessage, setPreviewMessage] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   const dialogRef = useRef(null)
+  const submittingRef = useRef(false)
 
   const selectedEquipment = equipment.find(
     (item) =>
       String(item.equipment_type_id) === equipmentId
   )
+
+  const formDisabled =
+    authLoading ||
+    !isAuthenticated ||
+    submitting ||
+    Boolean(successMessage)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -48,12 +61,26 @@ function MaintenanceForm({
 
   function clearFeedback() {
     setError('')
-    setPreviewMessage('')
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+
+    if (submittingRef.current || successMessage) {
+      return
+    }
+
     clearFeedback()
+
+    if (authLoading || !isAuthenticated) {
+      setError('Please sign in to submit a maintenance report.')
+      return
+    }
+
+    if (!Number.isInteger(Number(gymId)) || Number(gymId) <= 0) {
+      setError('Invalid gym ID.')
+      return
+    }
 
     if (!selectedEquipment) {
       setError('Please select a piece of equipment.')
@@ -70,9 +97,31 @@ function MaintenanceForm({
       return
     }
 
-    setPreviewMessage(
-      'Report validated successfully. No database changes were made.'
-    )
+    try {
+      submittingRef.current = true
+      setSubmitting(true)
+
+      await municipalService.createMaintenanceRequest({
+        gym_id: Number(gymId),
+        equipment_type_id: Number(equipmentId),
+        description: description.trim(),
+      })
+
+      setSuccessMessage(
+        'Maintenance report submitted successfully. Thank you for helping keep our outdoor gyms safe!'
+      )
+    } catch (err) {
+      if (err.status === 401) {
+        setError('Your session has expired. Please sign in again.')
+      } else {
+        setError(
+          err.message || 'Unable to submit maintenance report.'
+        )
+      }
+    } finally {
+      submittingRef.current = false
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -82,7 +131,10 @@ function MaintenanceForm({
       aria-labelledby="maintenance-form-title"
       onCancel={(event) => {
         event.preventDefault()
-        onClose()
+
+        if (!submittingRef.current) {
+          onClose()
+        }
       }}
     >
       <div className="review-form-header">
@@ -102,6 +154,7 @@ function MaintenanceForm({
           type="button"
           className="review-form-close"
           onClick={onClose}
+          disabled={submitting}
           aria-label="Close maintenance form"
         >
           <X size={23} />
@@ -110,10 +163,15 @@ function MaintenanceForm({
 
       <form onSubmit={handleSubmit} noValidate>
 
-        <div className="review-form-preview">
-          Preview mode — database submissions are
-          temporarily disabled.
-        </div>
+        {authLoading ? (
+          <div className="review-form-preview">
+            Checking your sign-in status...
+          </div>
+        ) : !isAuthenticated ? (
+          <div className="review-form-preview">
+            Please sign in to submit a maintenance report.
+          </div>
+        ) : null}
 
         <div className="maintenance-form-fields">
 
@@ -125,7 +183,9 @@ function MaintenanceForm({
             <select
               id="maintenance-equipment"
               value={equipmentId}
-              disabled={equipment.length === 0}
+              disabled={
+                formDisabled || equipment.length === 0
+              }
               onChange={(event) => {
                 setEquipmentId(event.target.value)
                 clearFeedback()
@@ -187,6 +247,7 @@ function MaintenanceForm({
               rows={5}
               maxLength={1000}
               value={description}
+              disabled={formDisabled}
               required
               onChange={(event) => {
                 setDescription(event.target.value)
@@ -219,13 +280,13 @@ function MaintenanceForm({
           </div>
         )}
 
-        {previewMessage && (
+        {successMessage && (
           <div
             className="review-form-success"
             role="status"
           >
             <CheckCircle size={18} />
-            <span>{previewMessage}</span>
+            <span>{successMessage}</span>
           </div>
         )}
 
@@ -234,20 +295,26 @@ function MaintenanceForm({
             type="button"
             className="review-form-cancel"
             onClick={onClose}
+            disabled={submitting}
           >
-            Cancel
+            {successMessage ? 'Close' : 'Cancel'}
           </button>
 
-          <button
-            type="submit"
-            className="review-form-submit"
-            disabled={
-              !selectedEquipment ||
-              !description.trim()
-            }
-          >
-            Preview Submission
-          </button>
+          {!successMessage && (
+            <button
+              type="submit"
+              className="review-form-submit"
+              disabled={
+                formDisabled ||
+                !selectedEquipment ||
+                !description.trim()
+              }
+            >
+              {submitting
+                ? 'Submitting...'
+                : 'Submit Report'}
+            </button>
+          )}
         </div>
       </form>
     </dialog>

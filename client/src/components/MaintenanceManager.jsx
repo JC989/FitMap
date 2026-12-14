@@ -1,4 +1,3 @@
-
 import { useState } from 'react'
 
 import {
@@ -18,6 +17,8 @@ function MaintenanceManager({
   requests = [],
   gymNames,
   equipmentNames,
+  canManage = false,
+  onRefresh,
 }) {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -119,8 +120,9 @@ function MaintenanceManager({
       </div>
 
       <div className="maintenance-manager-notice">
-        Management actions are currently available
-        in preview mode.
+        {canManage
+          ? 'Schedule repairs and resolve completed maintenance requests.'
+          : 'Read-only access. Municipal administrators manage repairs.'}
       </div>
 
       <div className="maintenance-manager-stats">
@@ -266,7 +268,7 @@ function MaintenanceManager({
                         Details
                       </button>
 
-                      {request.status === 'open' && (
+                      {canManage && request.status === 'open' && (
                         <button
                           type="button"
                           className="maintenance-action-button"
@@ -279,7 +281,7 @@ function MaintenanceManager({
                         </button>
                       )}
 
-                      {['open', 'scheduled'].includes(
+                      {canManage && ['open', 'scheduled'].includes(
                         request.status
                       ) && (
                         <button
@@ -310,6 +312,10 @@ function MaintenanceManager({
           equipmentName={getEquipmentName(activeModal.request)}
           action={activeModal.action}
           onClose={() => setActiveModal(null)}
+          onSuccess={() => {
+            setActiveModal(null)
+            onRefresh()
+          }}
         />
       )}
 
