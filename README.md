@@ -25,10 +25,9 @@ FitMap helps people find free outdoor gyms and gives the cities that run them a 
 
 - **Explore:** browse gyms on an interactive map and filter by equipment.
 - **Compare:** check equipment condition, wheelchair accessibility, ratings and reviews before visiting.
+- **Contribute:** sign in to leave a review or report broken equipment.
 - **Ask:** use the chatbot to search for gyms in plain language.
-- **Manage:** view municipal and admin dashboards, with access controlled by role.
-
-Submitting reviews and maintenance requests from the web interface is still in development.
+- **Manage:** schedule and resolve repairs from the municipal dashboard and view revenue reports in the admin dashboard, with access controlled by role.
 
 The gym locations in the sample data are approximate, and the equipment, users, reviews and bookings are fictional.
 
@@ -146,15 +145,18 @@ For roles, permissions and all environment variables, see [Authentication and Au
   <tr>
     <td align="center" width="200">
       <img src="https://github.com/JC989.png?size=100" width="100" height="100" alt="JC989"><br>
-      <strong>JC989</strong>
+      <strong>JC989</strong><br>
+      Backend
     </td>
     <td align="center" width="200">
       <img src="https://github.com/SelinaZhu26.png?size=100" width="100" height="100" alt="Selina Zhu"><br>
-      <strong>Selina Zhu</strong>
+      <strong>Selina Zhu</strong><br>
+      Backend
     </td>
     <td align="center" width="200">
       <img src="https://github.com/zrzraz.png?size=100" width="100" height="100" alt="Zara R"><br>
-      <strong>Zara R</strong>
+      <strong>Zara R</strong><br>
+      Frontend
     </td>
   </tr>
   <tr>
@@ -171,15 +173,18 @@ For roles, permissions and all environment variables, see [Authentication and Au
   <tr>
     <td align="center" width="200">
       <img src="https://github.com/codegauravb7.png?size=100" width="100" height="100" alt="codegauravb7"><br>
-      <strong>codegauravb7</strong>
+      <strong>codegauravb7</strong><br>
+      Frontend
     </td>
     <td align="center" width="200">
       <img src="https://github.com/henrytrandev.png?size=100" width="100" height="100" alt="Henry Tran"><br>
-      <strong>Henry Tran</strong>
+      <strong>Henry Tran</strong><br>
+      Database
     </td>
     <td align="center" width="200">
       <img src="https://github.com/SuperAbeih99.png?size=100" width="100" height="100" alt="SuperAbeih99"><br>
-      <strong>SuperAbeih99</strong>
+      <strong>SuperAbeih99</strong><br>
+      Database
     </td>
   </tr>
   <tr>

@@ -80,7 +80,6 @@ From `client`, run `npm run build`. Coordinate browser testing with the frontend
 
 ## Remaining work and deployment considerations
 
-- Review and maintenance submission/action components remain in frontend preview mode until coordinated integration.
 - Live authenticated browser and PostgreSQL session verification remain pending unless separately confirmed by the team.
 - PostgreSQL currently disables server certificate verification; coordinate trusted CA configuration with the database team.
 - Public Tableau data requires an independent privacy review; hiding its frontend embed does not restrict the public URL.
