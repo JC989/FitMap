@@ -401,6 +401,10 @@ function GymDetails() {
           gymName={gym.name}
           equipment={equipment}
           onClose={() => setShowMaintenanceForm(false)}
+          onSuccess={() => {
+            setShowMaintenanceForm(false)
+            setReloadKey((key) => key + 1)
+          }}
         />
       )}
 

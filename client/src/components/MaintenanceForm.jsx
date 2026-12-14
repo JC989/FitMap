@@ -26,6 +26,7 @@ function MaintenanceForm({
   gymName,
   equipment = [],
   onClose,
+  onSuccess,
 }) {
   const { isAuthenticated, loading: authLoading } = useAuth()
 
@@ -124,6 +125,13 @@ function MaintenanceForm({
     }
   }
 
+  // Refresh the page on close, so the success message stays visible until then
+  function handleClose() {
+    if (submittingRef.current) return
+    if (successMessage) onSuccess()
+    else onClose()
+  }
+
   return (
     <dialog
       ref={dialogRef}
@@ -132,9 +140,7 @@ function MaintenanceForm({
       onCancel={(event) => {
         event.preventDefault()
 
-        if (!submittingRef.current) {
-          onClose()
-        }
+        handleClose()
       }}
     >
       <div className="review-form-header">
@@ -153,7 +159,7 @@ function MaintenanceForm({
         <button
           type="button"
           className="review-form-close"
-          onClick={onClose}
+          onClick={handleClose}
           disabled={submitting}
           aria-label="Close maintenance form"
         >
@@ -294,7 +300,7 @@ function MaintenanceForm({
           <button
             type="button"
             className="review-form-cancel"
-            onClick={onClose}
+            onClick={handleClose}
             disabled={submitting}
           >
             {successMessage ? 'Close' : 'Cancel'}
