@@ -5,6 +5,8 @@
 
 **Free fitness. Stronger communities.**
 
+**Live site:** https://fitmap.onrender.com (free hosting, so the first load can take about a minute)
+
 ## Outline
 
 <p align="center">
@@ -120,7 +122,7 @@ The image serves the client and API together on port 3000. It uses the same `ser
 
 ```bash
 docker build -t fitmap .
-docker run --rm -p 3000:3000 --env-file server/.env -e CLIENT_ORIGIN=http://localhost:3000 fitmap
+docker run --rm -p 3000:3000 --env-file server/.env -e CLIENT_ORIGIN=http://localhost:3000 -e NODE_ENV=development fitmap
 ```
 
 Open <http://localhost:3000>.
