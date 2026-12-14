@@ -1,4 +1,3 @@
-
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -100,10 +99,6 @@ function GymCard({ gym, selected = false, onSelect }) {
           ) : (
             <span>No reviews yet</span>
           )}
-        </div>
-
-        <div className="gym-card-free-access">
-          Free Access
         </div>
 
         {gym.wheelchair_accessible && (

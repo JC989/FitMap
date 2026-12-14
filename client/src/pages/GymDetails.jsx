@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
@@ -249,10 +248,6 @@ function GymDetails() {
             ) : (
               <span>No reviews yet</span>
             )}
-          </div>
-
-          <div className="gym-details-free">
-            Free outdoor gym
           </div>
 
           {gym.wheelchair_accessible && (
