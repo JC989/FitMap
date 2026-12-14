@@ -23,6 +23,7 @@ import MaintenanceForm from '../components/MaintenanceForm'
 import { gymService } from '../services/gymService'
 import { useAuth } from '../context/useAuth'
 
+import { getGymImage } from '../utils/gymImages'
 import './GymDetails.css'
 
 function GymDetails() {
@@ -39,6 +40,8 @@ function GymDetails() {
   const [reloadKey, setReloadKey] = useState(0)
   const [showReviewForm, setShowReviewForm] = useState(false)
   const [showMaintenanceForm, setShowMaintenanceForm] = useState(false)
+
+  const photoUrl = getGymImage(gym)
 
   useEffect(() => {
     let cancelled = false
@@ -175,12 +178,11 @@ function GymDetails() {
       {/* Gym photograph */}
 
       <section className="gym-details-hero">
-        {gym.photo_url &&
-        failedPhoto !== gym.photo_url ? (
+        {photoUrl && failedPhoto !== photoUrl ? (
           <img
-            src={gym.photo_url}
+            src={photoUrl}
             alt={gym.name}
-            onError={() => setFailedPhoto(gym.photo_url)}
+            onError={() => setFailedPhoto(photoUrl)}
           />
         ) : (
           <div className="gym-details-hero-placeholder">
